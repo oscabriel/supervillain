@@ -24,6 +24,7 @@ import {
 	loadHostKey,
 	parseKey,
 } from "./keys.ts";
+import { readProxyHeader } from "./proxy.ts";
 import { rateLimiter } from "./rate.ts";
 import {
 	isRelayableActor,
@@ -67,6 +68,7 @@ const DEFAULT_TIMEOUTS = {
 	sessionStartMs: 10_000,
 	keepaliveMs: 15_000,
 	keepaliveCount: 3,
+	proxyHeaderMs: 5000,
 };
 
 const REKEY_RATE = { burst: 10, perSecond: 1 / 60 };
@@ -1127,13 +1129,17 @@ export const serve = (
 			return undefined;
 		};
 
-		const serveSocket = (socket: Socket, attachOptions: AttachOptions = {}) => {
+		const serveSocket = (
+			socket: Socket,
+			attachOptions: AttachOptions = {},
+			proxiedAddress?: string
+		) => {
 			if (socket.destroyed) {
 				return;
 			}
 
 			const extraTrust = new Set<string>(attachOptions.trustedRelayKeys);
-			const address = normalizeAddress(socket.remoteAddress);
+			const address = normalizeAddress(proxiedAddress ?? socket.remoteAddress);
 			const bucket = addressBucket(address);
 			const counts = countsFor(bucket);
 
@@ -1208,7 +1214,47 @@ export const serve = (
 			injectSocket(ssh, socket);
 		};
 
+		const awaitingHeader = new Set<Socket>();
+
+		const serveProxied = (socket: Socket) => {
+			const peer = normalizeAddress(socket.remoteAddress);
+
+			if (
+				!accepting ||
+				sockets.size + awaitingHeader.size >= limits.connections
+			) {
+				socket.destroy();
+
+				return;
+			}
+
+			awaitingHeader.add(socket);
+			readProxyHeader(socket, timeouts.proxyHeaderMs, (outcome) => {
+				awaitingHeader.delete(socket);
+
+				if (outcome.kind === "read") {
+					serveSocket(socket, {}, outcome.address);
+
+					return;
+				}
+
+				if (refusalLogged(peer, Date.now())) {
+					fork(
+						Effect.logInfo(
+							`ssh: refused a connection from ${peer}: ${outcome.reason}`
+						)
+					);
+				}
+			});
+		};
+
 		const listener = createServer((socket) => {
+			if (options.proxyProtocol === true) {
+				serveProxied(socket);
+
+				return;
+			}
+
 			serveSocket(socket);
 		});
 
@@ -1258,7 +1304,7 @@ export const serve = (
 
 					await Promise.race([Promise.all(closing), Bun.sleep(250)]);
 
-					for (const socket of sockets) {
+					for (const socket of [...sockets, ...awaitingHeader]) {
 						socket.destroy();
 					}
 

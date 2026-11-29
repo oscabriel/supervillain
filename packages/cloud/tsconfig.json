@@ -1,0 +1,14 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"emitDeclarationOnly": true,
+		"outDir": "dist",
+		"rootDir": "."
+	},
+	"include": ["src", "test", "alchemy.run.ts"],
+	"references": [
+		{ "path": "../domain" },
+		{ "path": "../platform-do" },
+		{ "path": "../cloud-protocol" }
+	]
+}

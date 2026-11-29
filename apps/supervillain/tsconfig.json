@@ -11,6 +11,9 @@
 	"references": [
 		{ "path": "../../packages/domain" },
 		{ "path": "../../packages/platform-jsonl" },
+		{ "path": "../../packages/platform-do" },
+		{ "path": "../../packages/cloud-protocol" },
+		{ "path": "../../packages/cloud" },
 		{ "path": "../../packages/ssh" }
 	]
 }

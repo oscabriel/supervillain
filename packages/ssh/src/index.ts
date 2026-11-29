@@ -16,6 +16,12 @@ export {
 } from "./keys.ts";
 
 export {
+	PROXY_V1_MAX_BYTES,
+	parseProxyV1Header,
+	type ProxyV1Header,
+} from "./proxy.ts";
+
+export {
 	type Rate,
 	rateLimiter,
 	type TokenBuckets,
