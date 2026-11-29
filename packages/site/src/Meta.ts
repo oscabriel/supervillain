@@ -1,3 +1,5 @@
+import { Head } from "@effect/ui";
+import { HtmlHead } from "@effect/ui/html";
 import { Option, Schema } from "effect";
 
 import {
@@ -50,8 +52,8 @@ const pathOf = (
 		return acknowledgmentsRouter();
 	}
 
-	if (AppRoute.guards.Doc(route) && written(route.slug)) {
-		return docRouter({ slug: route.slug });
+	if (AppRoute.guards.Doc(route) && written(route.params.slug)) {
+		return docRouter({ slug: route.params.slug });
 	}
 
 	return undefined;
@@ -67,47 +69,55 @@ export const canonicalOf = (
 	return origin === "" || path === undefined ? undefined : `${origin}${path}`;
 };
 
-const ATTRIBUTE_ENTITIES: ReadonlyMap<string, string> = new Map([
-	["&", "&amp;"],
-	['"', "&quot;"],
-	["<", "&lt;"],
-	[">", "&gt;"],
-]);
-
-const attribute = (text: string): string =>
-	text.replaceAll(/[&"<>]/gu, (char) => ATTRIBUTE_ENTITIES.get(char) ?? char);
-
-export const headOf = (title: string, origin: string): string => {
-	const shown = attribute(title);
+export const headEntriesOf = (
+	title: string,
+	origin: string,
+	canonical: string | undefined
+): ReadonlyArray<HtmlHead.Entry> => {
 	const image = `${origin}/og.png`;
 	const video = `${origin}/og.mp4`;
 
-	return [
-		`<meta name="description" content="${SEARCH_ABOUT}" />`,
-		`<meta property="og:type" content="website" />`,
-		`<meta property="og:site_name" content="supervillain" />`,
-		`<meta property="og:title" content="${shown}" />`,
-		`<meta property="og:description" content="${SHARE_ABOUT}" />`,
-		`<meta property="og:image" content="${image}" />`,
-		`<meta property="og:image:type" content="image/png" />`,
-		`<meta property="og:image:width" content="1200" />`,
-		`<meta property="og:image:height" content="630" />`,
-		`<meta property="og:image:alt" content="ssh supervillain.sh" />`,
-		`<meta property="og:video" content="${video}" />`,
-		`<meta property="og:video:secure_url" content="${video}" />`,
-		`<meta property="og:video:type" content="video/mp4" />`,
-		`<meta property="og:video:width" content="1200" />`,
-		`<meta property="og:video:height" content="630" />`,
-		`<meta name="twitter:card" content="summary_large_image" />`,
-		`<meta name="twitter:title" content="${shown}" />`,
-		`<meta name="twitter:description" content="${SHARE_ABOUT}" />`,
-		`<meta name="twitter:image" content="${image}" />`,
-		`<meta name="twitter:image:alt" content="ssh supervillain.sh" />`,
-		`<meta name="color-scheme" content="dark" />`,
-		`<meta name="theme-color" content="#09090b" />`,
-		`<link rel="preconnect" href="https://fonts.googleapis.com" />`,
-		`<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />`,
-		`<link rel="stylesheet" href="${FONTS}" />`,
-		`<link rel="icon" href="/icon.svg" type="image/svg+xml" />`,
-	].join("");
+	const entries: Array<HtmlHead.Entry> = [
+		HtmlHead.lang("en"),
+		Head.title(title),
+		HtmlHead.meta({ name: "description", content: SEARCH_ABOUT }),
+		HtmlHead.meta({ property: "og:type", content: "website" }),
+		HtmlHead.meta({ property: "og:site_name", content: "supervillain" }),
+		HtmlHead.meta({ property: "og:title", content: title }),
+		HtmlHead.meta({ property: "og:description", content: SHARE_ABOUT }),
+		HtmlHead.meta({ property: "og:image", content: image }),
+		HtmlHead.meta({ property: "og:image:type", content: "image/png" }),
+		HtmlHead.meta({ property: "og:image:width", content: "1200" }),
+		HtmlHead.meta({ property: "og:image:height", content: "630" }),
+		HtmlHead.meta({ property: "og:image:alt", content: "ssh supervillain.sh" }),
+		HtmlHead.meta({ property: "og:video", content: video }),
+		HtmlHead.meta({ property: "og:video:secure_url", content: video }),
+		HtmlHead.meta({ property: "og:video:type", content: "video/mp4" }),
+		HtmlHead.meta({ property: "og:video:width", content: "1200" }),
+		HtmlHead.meta({ property: "og:video:height", content: "630" }),
+		HtmlHead.meta({ name: "twitter:card", content: "summary_large_image" }),
+		HtmlHead.meta({ name: "twitter:title", content: title }),
+		HtmlHead.meta({ name: "twitter:description", content: SHARE_ABOUT }),
+		HtmlHead.meta({ name: "twitter:image", content: image }),
+		HtmlHead.meta({
+			name: "twitter:image:alt",
+			content: "ssh supervillain.sh",
+		}),
+		HtmlHead.meta({ name: "color-scheme", content: "dark" }),
+		HtmlHead.meta({ name: "theme-color", content: "#09090b" }),
+		HtmlHead.link({ rel: "preconnect", href: "https://fonts.googleapis.com" }),
+		HtmlHead.link({
+			rel: "preconnect",
+			href: "https://fonts.gstatic.com",
+			crossorigin: "",
+		}),
+		HtmlHead.link({ rel: "stylesheet", href: FONTS }),
+		HtmlHead.link({ rel: "icon", href: "/icon.svg", type: "image/svg+xml" }),
+	];
+
+	if (canonical !== undefined) {
+		entries.push(HtmlHead.link({ rel: "canonical", href: canonical }));
+	}
+
+	return entries;
 };

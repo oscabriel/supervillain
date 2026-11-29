@@ -1,7 +1,5 @@
+import { UiSchema } from "@effect/ui";
 import { Schema } from "effect";
-import { defineMessageUnion } from "foldkit/message";
-import { UrlRequest } from "foldkit/navigation";
-import { Url } from "foldkit/url";
 
 import { ALL_RULESETS } from "./ProtocolTypes.ts";
 import { AppRoute } from "./Route.ts";
@@ -24,7 +22,6 @@ export const Model = Schema.Struct({
 	demo: Demo,
 	copied: Schema.Boolean,
 	copiedBlock: Schema.String,
-	copyToken: Schema.Int,
 	whatIsOpen: Schema.Boolean,
 	protocolRuleset: ProtocolRuleset,
 	protocolRole: ProtocolRole,
@@ -41,10 +38,8 @@ export const Key = Schema.Literals(["ArrowUp", "ArrowDown", "Escape"]);
 
 export type Key = typeof Key.Type;
 
-export const Message = defineMessageUnion({
-	ClickedLink: { request: UrlRequest },
-	ChangedUrl: { url: Url },
-	CompletedNavigate: {},
+export const Message = UiSchema.TaggedEnum({
+	ChangedRoute: { route: AppRoute },
 	TypedLine: { line: Schema.String },
 	SubmittedLine: {},
 	ClickedSuggestion: { line: Schema.String },
@@ -52,12 +47,10 @@ export const Message = defineMessageUnion({
 	ClickedToken: { id: Schema.String },
 	PressedKey: { key: Key },
 	ClickedCloseReply: {},
-	ClickedLogToggle: {},
-	ClickedMapMode: { mode: MapMode },
 	ClickedCopyCommand: {},
-	ResetCopyCommand: { token: Schema.Int },
+	ResetCopyCommand: {},
 	ClickedCopyCode: { id: Schema.String, text: Schema.String },
-	ResetCopyCode: { id: Schema.String, token: Schema.Int },
+	ResetCopyCode: { id: Schema.String },
 	ClickedOpenWhatIs: {},
 	ClickedCloseWhatIs: {},
 	ClickedProtocolRuleset: { ruleset: ProtocolRuleset },
@@ -65,7 +58,6 @@ export const Message = defineMessageUnion({
 	TypedProtocolQuery: { query: Schema.String },
 	AutoplayStepped: { step: Schema.Int },
 	PausedAutoplay: {},
-	MountedHeroWaves: {},
 });
 
 export type Message = typeof Message.Type;

@@ -9,7 +9,7 @@ packages/
   domain/          Pure rules, commands, events, intake, projections (@alchemy.run/domain + effect only)
   platform-jsonl/  Domain.Platform over atomic append-only events.jsonl (generic, no domain imports)
   ssh/             Custom ssh2 server & client, post-quantum ML-KEM hybrid KEX, stranger rate/memory bounds
-  site/            Foldkit + @foldkit/markdown public landing page, docs & acknowledgments (own Cloudflare stack)
+  site/            @effect/ui public landing page, docs & acknowledgments (own Cloudflare stack)
 apps/
   supervillain/    Single compiled Bun binary: host/, content/, relay/, table/, main.ts
 scripts/           Cross-platform `bun build --compile` release builder, tmux TTY smoke harness, and forced-command VPS relay deployer
@@ -83,4 +83,4 @@ Workflows in `.github/workflows/`:
 
 ## Public Site (`packages/site`)
 
-A Foldkit + `@foldkit/markdown` app prerendered to static pages by Vite and deployed independently to Cloudflare via `packages/site/alchemy.run.ts` (`Cloudflare.Website.Foldkit` + `Cloudflare.state()`, reading `SUPERVILLAIN_SITE_DOMAIN` from root `.env` locally or GitHub Actions variables in `site-deploy.yml`). Its front page includes a self-contained client-side Draw Steel encounter demo built on the same event-log mental model as the real table.
+An `@effect/ui` app (with built-in Markdown compilation via `@effect/ui/html/MarkdownVite` and prerendering via `@effect/ui/html/HtmlServerVite`) deployed independently to Cloudflare via `packages/site/alchemy.run.ts` (`Cloudflare.Website.StaticSite` + `Cloudflare.state()`, reading `SUPERVILLAIN_SITE_DOMAIN` from root `.env` locally or GitHub Actions variables in `site-deploy.yml`). Its front page includes a self-contained client-side Draw Steel encounter demo built on the same event-log mental model as the real table.

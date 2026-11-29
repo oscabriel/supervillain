@@ -1,10 +1,7 @@
-import { Data, Effect, Match, Option, Schema, Stream } from "effect";
-import { Command, Subscription } from "foldkit";
-import type { Update } from "foldkit";
-import type { Document, HtmlBuilder } from "foldkit/html";
-import { load, pushUrl } from "foldkit/navigation";
-import type { Url } from "foldkit/url";
-import { toString as urlToString } from "foldkit/url";
+import { Command, Router, Subscription } from "@effect/ui";
+import type { View } from "@effect/ui";
+import { Html, HtmlCommand } from "@effect/ui/html";
+import { Data, Effect, Function, Match, Schema, Stream } from "effect";
 
 import { acknowledgmentsView } from "./Acknowledgments.ts";
 import { advanceAutoplay, delayOfStep } from "./Autoplay.ts";
@@ -12,11 +9,11 @@ import { docOf } from "./Content.ts";
 import { docsHubView, docView, protocolDocView } from "./Docs.ts";
 import { homeView, JOIN_COMMAND } from "./Home.ts";
 import { pageView } from "./Layout.ts";
-import { canonicalOf, SITE_ORIGIN } from "./Meta.ts";
-import { Message, ranLine } from "./Model.ts";
-import type { Key, Model } from "./Model.ts";
+import { canonicalOf, headEntriesOf, SITE_ORIGIN } from "./Meta.ts";
+import { Message, Model, ranLine } from "./Model.ts";
+import type { Key } from "./Model.ts";
 import { PROTOCOL_TITLE } from "./Protocol.ts";
-import { AppRoute, homeRouter, urlToAppRoute } from "./Route.ts";
+import { AppRoute, homeRouter } from "./Route.ts";
 import type { Demo } from "./Table.ts";
 import {
 	actedSquare,
@@ -25,98 +22,32 @@ import {
 	DEMO,
 	escaped,
 	recalled,
-	toggledLog,
 	typed,
 } from "./Table.ts";
+import { DemoLineRef } from "./Terminal.ts";
 
-type Return = Update.Return<Model, Message>;
-
-export const routeOf = (url: Url): AppRoute => {
-	const route = urlToAppRoute(url);
-
+export const normalizeRoute = (route: AppRoute): AppRoute => {
 	const isMissing =
-		AppRoute.guards.Doc(route) && docOf(route.slug) === undefined;
+		AppRoute.guards.Doc(route) && docOf(route.params.slug) === undefined;
 
-	return isMissing ? AppRoute.NotFound({ path: url.pathname }) : route;
+	return isMissing
+		? AppRoute.NotFound({ params: { "*": `guide/${route.params.slug}` } })
+		: route;
 };
 
-export const init = (url: Url): Return => {
-	const route = routeOf(url);
-
-	return {
-		model: {
-			route,
-			demo: DEMO,
-			copied: false,
-			copiedBlock: "",
-			copyToken: 0,
-			whatIsOpen: false,
-			protocolRuleset: "draw-steel",
-			protocolRole: "gm",
-			protocolQuery: "",
-			mapMode: "pictures",
-			autoplay: AppRoute.guards.Home(route),
-			autoplayStep: 0,
-			autoplayLine: "",
-		},
-	};
-};
-
-const Navigate = Command.define("Navigate", {
-	args: { url: Schema.String },
-	messages: [Message.CompletedNavigate],
-	execute: ({ url }) =>
-		pushUrl(url).pipe(Effect.as(Message.CompletedNavigate())),
-});
-
-const Leave = Command.define("Leave", {
-	args: { href: Schema.String },
-	messages: [Message.CompletedNavigate],
-	execute: ({ href }) =>
-		load(href).pipe(Effect.as(Message.CompletedNavigate())),
-});
-
-const Settle = Command.define("Settle", {
-	args: { anchor: Schema.String },
-	messages: [Message.CompletedNavigate],
-	execute: ({ anchor }) =>
-		Effect.sync(() => {
-			const heading =
-				anchor === "" ? null : document.querySelector(`#${CSS.escape(anchor)}`);
-
-			if (heading === null) {
-				window.scrollTo({ top: 0 });
-			} else {
-				heading.scrollIntoView();
-			}
-		}).pipe(Effect.as(Message.CompletedNavigate())),
-});
-
-const FocusLine = Command.define("FocusLine", {
-	args: { selector: Schema.String },
-	messages: [Message.CompletedNavigate],
-	execute: ({ selector }) =>
-		Effect.sync(() => {
-			const input = document.querySelector(selector);
-
-			if (input instanceof HTMLInputElement) {
-				input.focus({ preventScroll: true });
-				input.setSelectionRange(input.value.length, input.value.length);
-			}
-		}).pipe(Effect.as(Message.CompletedNavigate())),
-});
-
-const FocusElement = Command.define("FocusElement", {
-	args: { selector: Schema.String },
-	messages: [Message.CompletedNavigate],
-	execute: ({ selector }) =>
-		Effect.sync(() => {
-			const el = document.querySelector(selector);
-
-			if (el instanceof HTMLElement) {
-				el.focus({ preventScroll: true });
-			}
-		}).pipe(Effect.as(Message.CompletedNavigate())),
+export const initialModel = (route: AppRoute): Model => ({
+	route,
+	demo: DEMO,
+	copied: false,
+	copiedBlock: "",
+	whatIsOpen: false,
+	protocolRuleset: "draw-steel",
+	protocolRole: "gm",
+	protocolQuery: "",
+	mapMode: "pictures",
+	autoplay: AppRoute.guards.Home(route),
+	autoplayStep: 0,
+	autoplayLine: "",
 });
 
 class ClipboardUnavailable extends Data.TaggedError("ClipboardUnavailable")<{
@@ -131,73 +62,28 @@ const writeClipboard = (text: string) =>
 		catch: (cause) => new ClipboardUnavailable({ cause }),
 	}).pipe(Effect.ignore);
 
-const CopyCommand = Command.define("CopyCommand", {
-	args: { text: Schema.String, token: Schema.Int },
-	messages: [Message.ResetCopyCommand],
-	execute: ({ text, token }) =>
+const CopyCommand = Command.make(
+	"CopyCommand",
+	{ args: { text: Schema.String }, mode: "switch" },
+	({ text }) =>
 		writeClipboard(text).pipe(
 			Effect.andThen(Effect.sleep("1800 millis")),
-			Effect.as(Message.ResetCopyCommand({ token }))
-		),
-});
+			Effect.as(Message.ResetCopyCommand())
+		)
+);
 
-const CopyCode = Command.define("CopyCode", {
-	args: { id: Schema.String, text: Schema.String, token: Schema.Int },
-	messages: [Message.ResetCopyCode],
-	execute: ({ id, text, token }) =>
+const CopyCode = Command.make(
+	"CopyCode",
+	{ args: { id: Schema.String, text: Schema.String }, mode: "switch" },
+	({ id, text }) =>
 		writeClipboard(text).pipe(
 			Effect.andThen(Effect.sleep("1800 millis")),
-			Effect.as(Message.ResetCopyCode({ id, token }))
-		),
-});
-
-const stopped = (model: Model): Model => ({
-	...model,
-	autoplay: false,
-	autoplayLine: "",
-});
-
-const playing = (model: Model, demo: Demo): Return => ({
-	model: { ...stopped(model), demo },
-});
-
-const playingClick = (model: Model, demo: Demo): Return =>
-	demo.line === ""
-		? { model: { ...stopped(model), demo } }
-		: {
-				model: { ...stopped(model), demo },
-				commands: [FocusLine({ selector: "#demo-line" })],
-			};
+			Effect.as(Message.ResetCopyCode({ id }))
+		)
+);
 
 const prefersReducedMotion = (): boolean =>
 	globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-
-export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
-	autoplay: entry(
-		{ active: Schema.Boolean, step: Schema.Int },
-		{
-			modelToDependencies: (model) => ({
-				active: AppRoute.guards.Home(model.route) && model.autoplay,
-				step: model.autoplayStep,
-			}),
-			dependenciesToStream: ({ active, step }) => {
-				if (!active) {
-					return Stream.empty;
-				}
-
-				if (prefersReducedMotion()) {
-					return Stream.make(Message.PausedAutoplay());
-				}
-
-				return Stream.fromEffect(
-					Effect.sleep(`${delayOfStep(step)} millis`).pipe(
-						Effect.as(Message.AutoplayStepped({ step }))
-					)
-				);
-			},
-		}
-	),
-}));
 
 const pressed = (demo: Demo, key: Key): Demo =>
 	Match.value(key).pipe(
@@ -207,184 +93,202 @@ const pressed = (demo: Demo, key: Key): Demo =>
 		Match.exhaustive
 	);
 
-export const update = (model: Model, message: Message): Return =>
-	Message.match<Return>(message, {
-		ClickedLink: ({ request }) => ({
-			model,
-			commands: [
-				Match.value(request).pipe(
-					Match.tagsExhaustive({
-						Internal: ({ url }) => Navigate({ url: urlToString(url) }),
-						External: ({ href }) => Leave({ href }),
-					})
-				),
-			],
-		}),
-		ChangedUrl: ({ url }) => ({
-			model: {
-				...model,
-				route: routeOf(url),
-				copied: false,
-				copiedBlock: "",
-				whatIsOpen: false,
-				copyToken: model.copyToken + 1,
-			},
-			commands: [Settle({ anchor: Option.getOrElse(url.hash, () => "") })],
-		}),
-		CompletedNavigate: () => ({ model }),
-		TypedLine: ({ line }) => playing(model, typed(model.demo, line)),
-		SubmittedLine: () => ({ model: ranLine(stopped(model), model.demo.line) }),
-		ClickedSuggestion: ({ line }) => ({ model: ranLine(stopped(model), line) }),
-		ClickedSquare: ({ square }) =>
-			playingClick(model, actedSquare(model.demo, square)),
-		ClickedToken: ({ id }) => playingClick(model, actedToken(model.demo, id)),
-		PressedKey: ({ key }) => playing(model, pressed(model.demo, key)),
-		ClickedCloseReply: () => playing(model, closedReply(model.demo)),
-		ClickedLogToggle: () => playing(model, toggledLog(model.demo)),
-		ClickedMapMode: ({ mode }) => ({
-			model: {
-				...stopped(model),
-				mapMode: mode,
-				demo: { ...model.demo, refusal: "" },
-			},
-		}),
-		AutoplayStepped: ({ step }) => {
-			if (!model.autoplay || model.autoplayStep !== step) {
-				return { model };
-			}
-
-			const next = advanceAutoplay(model.demo, step);
-
-			return {
-				model: {
-					...model,
-					demo: next.demo,
-					autoplayLine: next.autoplayLine,
-					autoplayStep: next.nextStep,
-				},
-			};
-		},
-		PausedAutoplay: () => ({ model: stopped(model) }),
-		MountedHeroWaves: () => ({ model }),
-		ClickedCopyCommand: () => {
-			const token = model.copyToken + 1;
-
-			return {
-				model: { ...model, copied: true, copyToken: token },
-				commands: [CopyCommand({ text: JOIN_COMMAND, token })],
-			};
-		},
-		ResetCopyCommand: ({ token }) => ({
-			model: model.copyToken === token ? { ...model, copied: false } : model,
-		}),
-		ClickedCopyCode: ({ id, text }) => {
-			const token = model.copyToken + 1;
-
-			return {
-				model: { ...model, copiedBlock: id, copyToken: token },
-				commands: [CopyCode({ id, text, token })],
-			};
-		},
-		ResetCopyCode: ({ id, token }) => ({
-			model:
-				model.copyToken === token && model.copiedBlock === id
-					? { ...model, copiedBlock: "" }
-					: model,
-		}),
-		ClickedOpenWhatIs: () => ({
-			model: { ...model, whatIsOpen: true },
-			commands: [FocusElement({ selector: "#what-is-dialog" })],
-		}),
-		ClickedCloseWhatIs: () => ({
-			model: { ...model, whatIsOpen: false },
-		}),
-		ClickedProtocolRuleset: ({ ruleset }) => ({
-			model: { ...model, protocolRuleset: ruleset },
-		}),
-		ClickedProtocolRole: ({ role }) => ({
-			model: { ...model, protocolRole: role },
-		}),
-		TypedProtocolQuery: ({ query }) => ({
-			model: { ...model, protocolQuery: query },
-		}),
-	});
-
-const notFoundView = (h: HtmlBuilder<Message>) => [
-	h.div(
-		[h.Class("container")],
-		[
-			h.div(
-				[h.Class("column")],
-				[
-					h.h1([], ["There's no table called that here"]),
-					h.p(
-						[h.Class("lede")],
-						[
+const notFoundView = (
+	h: Html.H<Message>
+): ReadonlyArray<View.Content<Message>> => [
+	h.div
+		.class("container")
+		.children(
+			h.div
+				.class("column")
+				.children(
+					h.h1("There's no table called that here"),
+					h.p
+						.class("lede")
+						.children(
 							"This page doesn't exist. ",
-							h.a(
-								[h.Href(homeRouter()), h.Class("call-link")],
-								["Back to the front page →"]
-							),
-						]
-					),
-				]
-			),
-		]
-	),
+							h.a
+								.class("call-link")
+								.attr("href", homeRouter())
+								.children("Back to the front page →")
+						)
+				)
+		),
 ];
 
-const pageOf = (model: Model, h: HtmlBuilder<Message>): Document => {
-	const { route } = model;
-
+const titleOf = (route: AppRoute): string => {
 	if (AppRoute.guards.Protocol(route)) {
-		return {
-			title: `${PROTOCOL_TITLE} · supervillain`,
-			body: pageView(route, h, protocolDocView(model, h)),
-		};
+		return `${PROTOCOL_TITLE} · supervillain`;
 	}
 
-	const doc = docOf(AppRoute.guards.Doc(route) ? route.slug : "");
+	const doc = docOf(AppRoute.guards.Doc(route) ? route.params.slug : "");
 
 	if (doc !== undefined) {
-		return {
-			title: `${doc.title} · supervillain`,
-			body: pageView(route, h, docView(doc, h, model.copiedBlock)),
-		};
+		return `${doc.title} · supervillain`;
 	}
 
 	if (AppRoute.guards.Docs(route)) {
-		return {
-			title: "Guide · supervillain",
-			body: pageView(route, h, docsHubView(h)),
-		};
+		return "Guide · supervillain";
 	}
 
 	if (AppRoute.guards.Acknowledgments(route)) {
-		return {
-			title: "Acknowledgments · supervillain",
-			body: pageView(route, h, acknowledgmentsView(h)),
-		};
+		return "Acknowledgments · supervillain";
 	}
 
 	return AppRoute.guards.Home(route)
-		? {
-				title: "supervillain: a virtual tabletop you join with ssh",
-				body: pageView(route, h, homeView(model, h)),
+		? "supervillain: a virtual tabletop you join with ssh"
+		: "Not found · supervillain";
+};
+
+const bodyOf = (
+	model: Model,
+	h: Html.H<Message>
+): ReadonlyArray<View.Content<Message>> => {
+	const { route } = model;
+
+	if (AppRoute.guards.Protocol(route)) {
+		return protocolDocView(model, h);
+	}
+
+	const doc = docOf(AppRoute.guards.Doc(route) ? route.params.slug : "");
+
+	if (doc !== undefined) {
+		return docView(doc, h, model.copiedBlock);
+	}
+
+	if (AppRoute.guards.Docs(route)) {
+		return docsHubView(h);
+	}
+
+	if (AppRoute.guards.Acknowledgments(route)) {
+		return acknowledgmentsView(h);
+	}
+
+	return AppRoute.guards.Home(route) ? homeView(model, h) : notFoundView(h);
+};
+
+const focusLineCommands = (length: number) => [
+	HtmlCommand.focus(DemoLineRef, Function.constUndefined, {
+		preventScroll: true,
+	}).pipe(Command.asNoop),
+	HtmlCommand.select(DemoLineRef, Function.constUndefined, {
+		start: length,
+	}).pipe(Command.asNoop),
+];
+
+export const SiteApp = Html.component({
+	name: "SiteApp",
+	props: Schema.Struct({ route: AppRoute }),
+	model: Model,
+	message: Message,
+	restore: false,
+}).make({
+	init: ({ props }) => initialModel(props.route),
+	update: {
+		ChangedRoute: ($, { route }) =>
+			$.evolve({
+				route,
+				copied: false,
+				copiedBlock: "",
+				whatIsOpen: false,
+			}).run(Command.interrupt(CopyCommand), Command.interrupt(CopyCode)),
+		TypedLine: ($, { line }) =>
+			$.evolve({
+				autoplay: false,
+				autoplayLine: "",
+				demo: typed($.model.demo, line),
+			}),
+		SubmittedLine: ($) =>
+			ranLine(
+				{ ...$.model, autoplay: false, autoplayLine: "" },
+				$.model.demo.line
+			),
+		ClickedSuggestion: ($, { line }) =>
+			ranLine({ ...$.model, autoplay: false, autoplayLine: "" }, line),
+		ClickedSquare: ($, { square }) => {
+			const demo = actedSquare($.model.demo, square);
+			const step = $.evolve({ autoplay: false, autoplayLine: "", demo });
+
+			return demo.line === ""
+				? step
+				: step.run(...focusLineCommands(demo.line.length));
+		},
+		ClickedToken: ($, { id }) => {
+			const demo = actedToken($.model.demo, id);
+			const step = $.evolve({ autoplay: false, autoplayLine: "", demo });
+
+			return demo.line === ""
+				? step
+				: step.run(...focusLineCommands(demo.line.length));
+		},
+		PressedKey: ($, { key }) =>
+			$.evolve({
+				autoplay: false,
+				autoplayLine: "",
+				demo: pressed($.model.demo, key),
+			}),
+		ClickedCloseReply: ($) =>
+			$.evolve({
+				autoplay: false,
+				autoplayLine: "",
+				demo: closedReply($.model.demo),
+			}),
+		AutoplayStepped: ($, { step }) => {
+			if (!$.model.autoplay || $.model.autoplayStep !== step) {
+				return $.model;
 			}
-		: {
-				title: "Not found · supervillain",
-				body: pageView(route, h, notFoundView(h)),
-			};
-};
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
-	const page = pageOf(model, h);
+			const next = advanceAutoplay($.model.demo, step);
 
-	const canonical = canonicalOf(
-		model.route,
-		SITE_ORIGIN,
-		(slug) => docOf(slug) !== undefined
-	);
+			return $.evolve({
+				demo: next.demo,
+				autoplayLine: next.autoplayLine,
+				autoplayStep: next.nextStep,
+			});
+		},
+		PausedAutoplay: ($) => $.evolve({ autoplay: false, autoplayLine: "" }),
+		ClickedCopyCommand: ($) =>
+			$.evolve({ copied: true }).run(CopyCommand.make({ text: JOIN_COMMAND })),
+		ResetCopyCommand: ($) => $.evolve({ copied: false }),
+		ClickedCopyCode: ($, { id, text }) =>
+			$.evolve({ copiedBlock: id }).run(CopyCode.make({ id, text })),
+		ResetCopyCode: ($, { id }) =>
+			$.model.copiedBlock === id ? $.evolve({ copiedBlock: "" }) : $.model,
+		ClickedOpenWhatIs: ($) => $.evolve({ whatIsOpen: true }),
+		ClickedCloseWhatIs: ($) => $.evolve({ whatIsOpen: false }),
+		ClickedProtocolRuleset: ($, { ruleset }) =>
+			$.evolve({ protocolRuleset: ruleset }),
+		ClickedProtocolRole: ($, { role }) => $.evolve({ protocolRole: role }),
+		TypedProtocolQuery: ($, { query }) => $.evolve({ protocolQuery: query }),
+	},
+	subscriptions: ({ model }) => [
+		Router.subscription(AppRoute, model.route, (route) =>
+			Message.ChangedRoute({ route })
+		),
+		AppRoute.guards.Home(model.route) &&
+			model.autoplay &&
+			Subscription.make(
+				"autoplay",
+				model.autoplayStep,
+				(step): Stream.Stream<Message> =>
+					prefersReducedMotion()
+						? Stream.make(Message.PausedAutoplay())
+						: Stream.fromEffect(
+								Effect.sleep(`${delayOfStep(step)} millis`).pipe(
+									Effect.as(Message.AutoplayStepped({ step }))
+								)
+							)
+			),
+	],
+	head: ({ model }) => {
+		const canonical = canonicalOf(
+			model.route,
+			SITE_ORIGIN,
+			(slug) => docOf(slug) !== undefined
+		);
 
-	return canonical === undefined ? page : { ...page, canonical };
-};
+		return headEntriesOf(titleOf(model.route), SITE_ORIGIN, canonical);
+	},
+	view: (h, model) =>
+		pageView(normalizeRoute(model.route), h, bodyOf(model, h)),
+});

@@ -7,7 +7,12 @@
 		"moduleResolution": "bundler",
 		"outDir": "dist/types",
 		"rootDir": ".",
-		"types": ["bun", "vite/client", "@foldkit/markdown/content"]
+		"types": [
+			"bun",
+			"vite/client",
+			"@effect/ui/html/MarkdownContent",
+			"@effect/ui/html/HtmlServerViteDocument"
+		]
 	},
 	"include": ["src", "test", "vite.config.ts", "alchemy.run.ts"],
 	"references": [{ "path": "../domain" }]

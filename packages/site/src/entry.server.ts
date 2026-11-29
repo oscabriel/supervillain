@@ -1,10 +1,8 @@
-import { Effect, Option } from "effect";
-import { Server } from "foldkit/experimental";
-import { fromString } from "foldkit/url";
+import { layerHttp } from "@effect/ui/html/HtmlServerHttp";
+import { document } from "virtual:@effect/ui/document";
 
 import { DOCS, docHref } from "./Content.ts";
-import { init, routeOf, view } from "./Main.ts";
-import { headOf, SITE_ORIGIN } from "./Meta.ts";
+import { normalizeRoute, SiteApp } from "./Main.ts";
 import {
 	acknowledgmentsRouter,
 	AppRoute,
@@ -13,38 +11,25 @@ import {
 	protocolRouter,
 } from "./Route.ts";
 
-const SOURCE_STYLESHEET = "/src/style.css";
+export default layerHttp(SiteApp, {
+	routes: AppRoute,
+	base: import.meta.env.BASE_URL,
+	document,
+	status: (route) =>
+		AppRoute.guards.NotFound(normalizeRoute(route)) ? 404 : 200,
+});
 
-const linkedAssets = (assets: Server.DocumentAssets): Server.DocumentAssets =>
-	import.meta.env.DEV
-		? { ...assets, stylesheets: [SOURCE_STYLESHEET] }
-		: assets;
+if (DOCS.length === 0) {
+	throw new Error(
+		"No guide documents loaded from content/docs; refusing to build an empty /guide."
+	);
+}
 
-export const renderDocument: Server.DocumentRenderer = (application, assets) =>
-	Server.renderDocument(application, linkedAssets(assets), {
-		head: headOf(application.title, SITE_ORIGIN),
-	});
-
-export const prerenderPaths: ReadonlyArray<string> = [
+export const prerender: ReadonlyArray<string> = [
 	homeRouter(),
 	docsRouter(),
 	...DOCS.map(docHref),
 	protocolRouter(),
 	acknowledgmentsRouter(),
+	"/404",
 ];
-
-const statusOf = (request: Request): number =>
-	Option.match(fromString(request.url), {
-		onNone: () => 404,
-		onSome: (url) => (AppRoute.guards.NotFound(routeOf(url)) ? 404 : 200),
-	});
-
-export const renderPage = async (
-	request: Request
-): Promise<Server.EntryResult> => {
-	const application = await Effect.runPromise(
-		Server.renderToString({ routing: {}, init, view }, { url: request.url })
-	);
-
-	return Server.Rendered(application, { status: statusOf(request) });
-};

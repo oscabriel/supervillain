@@ -293,7 +293,7 @@ describe("the log", () => {
 		expect(new Set(latest).size).toBe(1);
 	});
 
-	test("folds to the same table after a trip through JSON, as Foldkit's model must", () => {
+	test("folds to the same table after a trip through JSON, as Effect UI's model must", () => {
 		const demo = play("/move brann g4", "hello table", "/roll 2d10+3", "/done");
 		const codec = Schema.fromJsonString(Demo);
 

@@ -149,6 +149,16 @@ export default defineConfig({
 			},
 		},
 		{
+			files: [
+				"packages/site/src/**",
+				"packages/site/test/**",
+				"packages/site/vite.config.ts",
+			],
+			rules: {
+				"effecttsgo/experimental-api-usage": "off",
+			},
+		},
+		{
 			files: ["packages/domain/src/*.ts"],
 			rules: {
 				"no-restricted-imports": restrict(DOMAIN, PURE_DOMAIN),

@@ -1,7 +1,7 @@
-import * as Markdown from "@foldkit/markdown";
-import type { Inline, MarkdownDocument } from "@foldkit/markdown";
+import type { View } from "@effect/ui";
+import { Markdown } from "@effect/ui/html";
+import type { Html } from "@effect/ui/html";
 import { Option, Predicate } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
 
 import { Message } from "./Model.ts";
 
@@ -12,7 +12,7 @@ export interface Anchor {
 
 const isHeading = Predicate.isTagged("Heading");
 
-const plain = (inline: Inline): string => {
+const plain = (inline: Markdown.Inline): string => {
 	if ("value" in inline) {
 		return inline.value;
 	}
@@ -20,7 +20,7 @@ const plain = (inline: Inline): string => {
 	return "content" in inline ? inline.content.map(plain).join("") : "";
 };
 
-const anchorOf = (content: ReadonlyArray<Inline>): Anchor => {
+const anchorOf = (content: ReadonlyArray<Markdown.Inline>): Anchor => {
 	const text = content.map(plain).join("");
 
 	return {
@@ -32,79 +32,64 @@ const anchorOf = (content: ReadonlyArray<Inline>): Anchor => {
 	};
 };
 
-export const anchorsOf = (document: MarkdownDocument): Array<Anchor> =>
+export const anchorsOf = (document: Markdown.Document): Array<Anchor> =>
 	document.blocks.flatMap((block) =>
 		isHeading(block) && block.level === 2 ? [anchorOf(block.content)] : []
 	);
 
 export const proseView = (
-	document: MarkdownDocument,
-	h: HtmlBuilder<Message>,
+	document: Markdown.Document,
+	h: Html.H<Message>,
 	copiedBlock = ""
-): Html =>
-	h.div(
-		[h.Class("prose")],
-		Markdown.viewBlocks(document, {
-			views: {
-				Heading: ({ level, content }, children) =>
-					level <= 2
-						? h.h2([h.Id(anchorOf(content).id)], children)
-						: h.h3([h.Id(anchorOf(content).id)], children),
-				CodeBlock: (block, index) => {
-					const id = `code-${index}`;
-					const isCopied = copiedBlock === id;
-					const language = Option.getOrElse(block.maybeLanguage, () => "");
+): View.Content<Message> =>
+	Markdown.view(h, document, {
+		views: {
+			Heading: (viewH, { level, content }, children) =>
+				level <= 2
+					? viewH.h2.id(anchorOf(content).id).children(children)
+					: viewH.h3.id(anchorOf(content).id).children(children),
+			CodeBlock: (viewH, block, index) => {
+				const id = `code-${index}`;
+				const isCopied = copiedBlock === id;
+				const language = Option.getOrElse(block.language, () => "");
 
-					return h.div(
-						[h.Class("code-block")],
-						[
-							h.div(
-								[h.Class("code-block-bar")],
-								[
-									h.span(
-										[h.Class("code-block-lang")],
-										[language === "" ? "snippet" : language]
-									),
-									h.button(
-										[
-											h.Type("button"),
-											h.Class("code-copy"),
-											h.DataAttribute("copied", isCopied ? "true" : "false"),
-											h.AriaLabel(
-												isCopied ? "Copied code block" : "Copy code block"
-											),
-											h.OnClick(
-												Message.ClickedCopyCode({ id, text: block.value })
-											),
-										],
-										[
-											h.span(
-												[
-													h.Class("copy-label copy-idle"),
-													h.AriaHidden(isCopied),
-												],
-												["Copy"]
-											),
-											h.span(
-												[
-													h.Class("copy-label copy-done"),
-													h.AriaHidden(!isCopied),
-												],
-												["Copied"]
-											),
-										]
-									),
-								]
-							),
-							h.pre([], [h.code([], [block.value])]),
-						]
-					);
-				},
-				Table: (_table, headerRow, bodyRows) =>
-					h.div(
-						[h.Class("table")],
-						[h.table([], [h.thead([], [headerRow]), h.tbody([], bodyRows)])]
+				return viewH.div.class("code-block").children(
+					viewH.div.class("code-block-bar").children(
+						viewH.span
+							.class("code-block-lang")
+							.children(language === "" ? "snippet" : language),
+						viewH.button
+							.class("code-copy")
+							.attrs({
+								type: "button",
+								"data-copied": isCopied ? "true" : "false",
+								"aria-label": isCopied
+									? "Copied code block"
+									: "Copy code block",
+							})
+							.on("click", Message.ClickedCopyCode({ id, text: block.value }))
+							.children(
+								viewH.span
+									.class("copy-label copy-idle")
+									.attr("aria-hidden", isCopied ? "true" : "false")
+									.children("Copy"),
+								viewH.span
+									.class("copy-label copy-done")
+									.attr("aria-hidden", isCopied ? "false" : "true")
+									.children("Copied")
+							)
 					),
+					viewH.pre.children(viewH.code.children(block.value))
+				);
 			},
-		})
-	);
+			Table: (viewH, _table, headerRow, bodyRows) =>
+				viewH.div
+					.class("table")
+					.children(
+						viewH.table.children(
+							viewH.thead.children(headerRow),
+							viewH.tbody.children(bodyRows)
+						)
+					),
+		},
+	}).class("prose");

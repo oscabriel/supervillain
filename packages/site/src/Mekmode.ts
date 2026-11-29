@@ -1,4 +1,5 @@
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
 
 import type { Square } from "./Encounter.ts";
 import type { Message } from "./Model.ts";
@@ -155,17 +156,21 @@ export const swatchOf = (letter: string): MekSwatch => {
 };
 
 export const mekSvg = (
-	h: HtmlBuilder<Message>,
+	h: Html.H<Message>,
 	letter: string,
 	color: string,
 	className: string
-): Html =>
-	h.svg(
-		[
-			h.ViewBox("0 0 8 12"),
-			h.ShapeRendering("crispEdges"),
-			h.Class(className),
-			h.AriaHidden(true),
-		],
-		[h.path([h.D(pathOfGlyph(letter)), h.Fill(color)], [])]
-	);
+): View.Content<Message> =>
+	h.svg
+		.class(className)
+		.attrs({
+			viewBox: "0 0 8 12",
+			"shape-rendering": "crispEdges",
+			"aria-hidden": "true",
+		})
+		.children(
+			h.path.attrs({
+				d: pathOfGlyph(letter),
+				fill: color,
+			})
+		);

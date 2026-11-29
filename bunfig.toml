@@ -4,4 +4,4 @@ preload = ["./apps/supervillain/preload.ts"]
 linker = "isolated"
 
 [test]
-preload = ["./apps/supervillain/preload.ts"]
+preload = ["./apps/supervillain/preload.ts", "./packages/site/test/preload.ts"]

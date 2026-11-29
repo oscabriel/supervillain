@@ -1,4 +1,5 @@
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
 
 import type { Message } from "./Model.ts";
 import {
@@ -16,72 +17,68 @@ const isDocs = (route: AppRoute): boolean =>
 	AppRoute.guards.Protocol(route);
 
 const linkView = (
-	h: HtmlBuilder<Message>,
+	h: Html.H<Message>,
 	href: string,
 	text: string,
 	isHere: boolean
-): Html =>
-	h.a([h.Href(href), h.AriaCurrent(isHere ? "page" : "false")], [text]);
+): View.Content<Message> =>
+	h.a
+		.attrs({
+			href,
+			"aria-current": isHere ? "page" : "false",
+		})
+		.children(text);
 
-const headView = (route: AppRoute, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("g-nav-bar")],
-		[
-			h.header(
-				[h.Class("g-nav")],
-				[
-					h.a(
-						[h.Href(homeRouter()), h.Class("g-brand")],
-						[
-							h.img([
-								h.Src("/icon.svg"),
-								h.Alt("supervillain"),
-								h.Width("36"),
-								h.Height("36"),
-							]),
-						]
-					),
-					h.nav(
-						[h.Class("g-links"), h.AriaLabel("Site")],
-						[
-							linkView(h, docsRouter(), "Guide", isDocs(route)),
-							h.a([h.Href(SOURCE)], ["Source"]),
-						]
-					),
-				]
-			),
-		]
+const headView = (route: AppRoute, h: Html.H<Message>): View.Content<Message> =>
+	h.div.class("g-nav-bar").children(
+		h.header.class("g-nav").children(
+			h.a
+				.class("g-brand")
+				.attr("href", homeRouter())
+				.children(
+					h.img.attrs({
+						src: "/icon.svg",
+						alt: "supervillain",
+						width: "36",
+						height: "36",
+					})
+				),
+			h.nav
+				.class("g-links")
+				.attr("aria-label", "Site")
+				.children(
+					linkView(h, docsRouter(), "Guide", isDocs(route)),
+					h.a.attr("href", SOURCE).children("Source")
+				)
+		)
 	);
 
-const footView = (route: AppRoute, h: HtmlBuilder<Message>): Html =>
-	h.footer(
-		[h.Class("g-foot-bar")],
-		[
-			h.div(
-				[h.Class("g-foot")],
-				[
-					h.span([], ["supervillain"]),
+const footView = (route: AppRoute, h: Html.H<Message>): View.Content<Message> =>
+	h.footer
+		.class("g-foot-bar")
+		.children(
+			h.div
+				.class("g-foot")
+				.children(
+					h.span("supervillain"),
 					linkView(
 						h,
 						acknowledgmentsRouter(),
 						"Acknowledgments",
 						AppRoute.guards.Acknowledgments(route)
-					),
-				]
-			),
-		]
-	);
+					)
+				)
+		);
 
 export const pageView = (
 	route: AppRoute,
-	h: HtmlBuilder<Message>,
-	content: ReadonlyArray<Html>
-): Html =>
-	h.div(
-		[h.Class("shell-page")],
-		[
+	h: Html.H<Message>,
+	content: ReadonlyArray<View.Content<Message>>
+): View.Content<Message> =>
+	h.div
+		.class("shell-page")
+		.children(
 			headView(route, h),
-			h.main([h.Class("page-main")], content),
-			footView(route, h),
-		]
-	);
+			h.main.class("page-main").children(content),
+			footView(route, h)
+		);

@@ -1,4 +1,5 @@
-import type { Html, HtmlBuilder } from "foldkit/html";
+import type { View } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
 
 import { SOURCE } from "./Layout.ts";
 import type { Message } from "./Model.ts";
@@ -12,78 +13,60 @@ const ORC_NOTICE = `${SOURCE}/blob/main/docs/ORC-NOTICE.md`;
 const NOTICE = `${SOURCE}/blob/main/NOTICE`;
 
 export const acknowledgmentsView = (
-	h: HtmlBuilder<Message>
-): ReadonlyArray<Html> => [
-	h.div(
-		[h.Class("container")],
-		[
-			h.article(
-				[h.Class("column")],
-				[
-					h.header(
-						[h.Class("doc-head")],
-						[
-							h.h1([], ["Acknowledgments"]),
+	h: Html.H<Message>
+): ReadonlyArray<View.Content<Message>> => [
+	h.div
+		.class("container")
+		.children(
+			h.article
+				.class("column")
+				.children(
+					h.header
+						.class("doc-head")
+						.children(
+							h.h1("Acknowledgments"),
+							h.p
+								.class("lede")
+								.children(
+									"Credits, licenses, and the work supervillain builds on."
+								)
+						),
+					h.div
+						.class("prose")
+						.children(
+							h.h2.id("picture-mode-glyphs").children("Picture mode glyphs"),
 							h.p(
-								[h.Class("lede")],
-								["Credits, licenses, and the work supervillain builds on."]
+								"Picture mode's map tiles and character figures use the dings from ",
+								h.a.attr("href", MEKMODE).children("MEKMODE"),
+								" by Michael Micasso (MEK.txt), used with the author's permission."
 							),
-						]
-					),
-					h.div(
-						[h.Class("prose")],
-						[
-							h.h2([h.Id("picture-mode-glyphs")], ["Picture mode glyphs"]),
+							h.h2
+								.id("draw-steel-creator-license")
+								.children("Draw Steel Creator License"),
 							h.p(
-								[],
-								[
-									"Picture mode's map tiles and character figures use the dings from ",
-									h.a([h.Href(MEKMODE)], ["MEKMODE"]),
-									" by Michael Micasso (MEK.txt), used with the author's permission.",
-								]
+								"supervillain is an independent product published under the DRAW STEEL Creator License and is not affiliated with MCDM Productions, LLC. DRAW STEEL © 2024 MCDM Productions, LLC."
 							),
-							h.h2(
-								[h.Id("draw-steel-creator-license")],
-								["Draw Steel Creator License"]
-							),
+							h.h2
+								.id("open-rpg-creative-license")
+								.children("Open RPG Creative (ORC) License"),
 							h.p(
-								[],
-								[
-									"supervillain is an independent product published under the DRAW STEEL Creator License and is not affiliated with MCDM Productions, LLC. DRAW STEEL © 2024 MCDM Productions, LLC.",
-								]
+								"The ",
+								h.code("pf2e"),
+								" ruleset implements open tactical game mechanics licensed under the ",
+								h.a
+									.attr("href", ORC_LICENSE)
+									.children("Open RPG Creative (ORC) License"),
+								" (Library of Congress TX 9-307-067). All warranties are disclaimed as set forth therein. supervillain is not affiliated with, endorsed by, or sponsored by Paizo Inc. See ",
+								h.a.attr("href", ORC_NOTICE).children("docs/ORC-NOTICE.md"),
+								" for full attribution and Reserved Material declarations."
 							),
-							h.h2(
-								[h.Id("open-rpg-creative-license")],
-								["Open RPG Creative (ORC) License"]
-							),
+							h.h2.id("third-party-software").children("Third-party software"),
 							h.p(
-								[],
-								[
-									"The ",
-									h.code([], ["pf2e"]),
-									" ruleset implements open tactical game mechanics licensed under the ",
-									h.a(
-										[h.Href(ORC_LICENSE)],
-										["Open RPG Creative (ORC) License"]
-									),
-									" (Library of Congress TX 9-307-067). All warranties are disclaimed as set forth therein. supervillain is not affiliated with, endorsed by, or sponsored by Paizo Inc. See ",
-									h.a([h.Href(ORC_NOTICE)], ["docs/ORC-NOTICE.md"]),
-									" for full attribution and Reserved Material declarations.",
-								]
-							),
-							h.h2([h.Id("third-party-software")], ["Third-party software"]),
-							h.p(
-								[],
-								[
-									"Full third-party software notices live in ",
-									h.a([h.Href(NOTICE)], ["NOTICE"]),
-									" in the repository.",
-								]
-							),
-						]
-					),
-				]
-			),
-		]
-	),
+								"Full third-party software notices live in ",
+								h.a.attr("href", NOTICE).children("NOTICE"),
+								" in the repository."
+							)
+						)
+				)
+		),
 ];

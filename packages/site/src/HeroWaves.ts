@@ -1,7 +1,5 @@
-import { Effect } from "effect";
-import { Mount } from "foldkit";
-
-import { Message } from "./Model.ts";
+import { Mount } from "@effect/ui";
+import { Effect, Stream } from "effect";
 
 const FONT = '400 12.5px "Geist Mono", ui-monospace, SFMono-Regular, monospace';
 
@@ -322,11 +320,9 @@ const paintField = (
 const prefersReducedMotion = (): boolean =>
 	globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-const mountHeroWaves = (element: Element): (() => void) | undefined => {
-	if (!(element instanceof HTMLCanvasElement)) {
-		return undefined;
-	}
-
+const mountHeroWaves = (
+	element: HTMLCanvasElement
+): (() => void) | undefined => {
 	const surface = element.parentElement;
 	const ctx = element.getContext("2d");
 
@@ -507,18 +503,17 @@ const mountHeroWaves = (element: Element): (() => void) | undefined => {
 	};
 };
 
-export const HeroWaves = Mount.define("HeroWaves", {
-	messages: [Message.MountedHeroWaves],
-	execute: ({ element }) =>
-		Effect.gen(function* () {
-			yield* Effect.acquireRelease(
+export const HeroWaves = Mount.makeStream(
+	"HeroWaves",
+	{},
+	(element: HTMLCanvasElement): Stream.Stream<never> =>
+		Stream.callback<never>(() =>
+			Effect.acquireRelease(
 				Effect.sync(() => mountHeroWaves(element)),
 				(cleanup) =>
 					Effect.sync(() => {
 						cleanup?.();
 					})
-			);
-
-			return Message.MountedHeroWaves();
-		}),
-});
+			).pipe(Effect.asVoid)
+		)
+);

@@ -1,5 +1,4 @@
-import * as Markdown from "@foldkit/markdown";
-import type { MarkdownDocument } from "@foldkit/markdown";
+import { Markdown } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import { Frontmatter } from "./Frontmatter.ts";
@@ -14,7 +13,7 @@ export interface Page {
 	readonly title: string;
 	readonly summary: string;
 	readonly order: number;
-	readonly document: MarkdownDocument;
+	readonly document: Markdown.Document;
 }
 
 const about = Schema.decodeUnknownSync(Frontmatter);

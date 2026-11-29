@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import { markdown } from "@foldkit/markdown/vite";
-import { foldkit } from "@foldkit/vite-plugin";
+import { plugin as htmlServer } from "@effect/ui/html/HtmlServerVite";
+import { markdown } from "@effect/ui/html/MarkdownVite";
 import type { Plugin, ServerOptions } from "vite";
 import { defineConfig, loadEnv } from "vite";
 
@@ -123,7 +123,18 @@ const staticAssets = (): Plugin => ({
 	},
 });
 
-export default defineConfig(({ command, mode }) => {
+const APP_HTML_MARKER = "\u003C!--app-html--\u003E";
+
+const htmlMarkerPlugin = (): Plugin => ({
+	name: "supervillain-html-marker",
+	transformIndexHtml: (html) =>
+		html.replace(
+			'<div id="root"></div>',
+			`<div id="root">${APP_HTML_MARKER}</div>`
+		),
+});
+
+export default defineConfig(({ mode }) => {
 	const root = `${import.meta.dirname}/../..`;
 	const svEnv = loadEnv(mode, root, "SUPERVILLAIN_");
 	const named = svEnv.SUPERVILLAIN_SITE_DOMAIN ?? "";
@@ -144,25 +155,10 @@ export default defineConfig(({ command, mode }) => {
 		server.hmr = { clientPort: 443, host, protocol: "wss" };
 	}
 
-	const foldkitOptions =
-		command === "serve"
-			? {
-					buildId: "development",
-					ssr: {
-						serverEntry: "/src/entry.server.ts",
-						clientEntry: "/src/entry.ts",
-						build: { prerender: { origin: `https://${domain}` } },
-					},
-				}
-			: {
-					ssr: {
-						serverEntry: "/src/entry.server.ts",
-						clientEntry: "/src/entry.ts",
-						build: { prerender: { origin: `https://${domain}` } },
-					},
-				};
-
 	return {
+		build: {
+			outDir: "dist/client",
+		},
 		define: {
 			"import.meta.env.VITE_SITE_ORIGIN": JSON.stringify(`https://${domain}`),
 			"import.meta.env.VITE_RELAY_HOST": JSON.stringify(relayHost),
@@ -170,16 +166,13 @@ export default defineConfig(({ command, mode }) => {
 			"import.meta.env.VITE_RELAY_FINGERPRINT":
 				JSON.stringify(relayFingerprint),
 		},
-		optimizeDeps: {
-			include: [
-				"@foldkit/markdown",
-				"effect/http",
-				"foldkit > @effect/platform-browser",
-			],
-		},
 		plugins: [
 			protocolSnapshotPlugin(),
-			foldkit(foldkitOptions),
+			htmlMarkerPlugin(),
+			htmlServer({
+				entry: "/src/entry.server.ts",
+				origin: `https://${domain}`,
+			}),
 			markdown({ frontmatter: Frontmatter }),
 			staticAssets(),
 		],

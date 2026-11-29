@@ -49,21 +49,21 @@ describe("the protocol and MCP catalog", () => {
 
 	test("renders the interactive protocol view and filters by role and query", async () => {
 		const gmHtml = await htmlOf((model, h) =>
-			h.div([], protocolContentView(model, h))
+			h.div.children(protocolContentView(model, h))
 		);
 
 		expect(gmHtml).toContain("get_table_state");
 		expect(gmHtml).toContain("batch_commands");
 		expect(gmHtml).toContain("cmd_show");
 		expect(gmHtml).toContain("supervillain://campaign/files");
-		expect(gmHtml).toContain("/schemas/mcp/draw-steel.json");
-		expect(gmHtml).toContain("/schemas/envelope.schema.json");
+		expect(gmHtml).toContain('href="/schemas/mcp/draw-steel.json"');
+		expect(gmHtml).toContain('href="/schemas/envelope.schema.json"');
+		expect(gmHtml).toContain("download");
 		expect(gmHtml).not.toContain("Pathfinder");
 		expect(gmHtml).not.toContain("—");
 
 		const playerHtml = await htmlOf((model, h) =>
-			h.div(
-				[],
+			h.div.children(
 				protocolContentView(
 					{ ...model, protocolRole: "player", protocolQuery: "roll" },
 					h
@@ -78,12 +78,13 @@ describe("the protocol and MCP catalog", () => {
 });
 
 describe("the hero What is this? dialog and host key verification", () => {
-	test("places What is this? next to Click to copy in the hero", async () => {
-		const html = await htmlOf((model, h) => h.div([], homeView(model, h)));
+	test("places What is this? next to Click to copy in the hero with the dialog closed", async () => {
+		const html = await htmlOf((model, h) => h.div.children(homeView(model, h)));
 
 		expect(html).toContain("Click to copy");
 		expect(html).toContain("What is this?");
-		expect(html).not.toContain('role="dialog"');
+		expect(html).toContain('<dialog id="what-is-dialog"');
+		expect(html).not.toContain('<dialog id="what-is-dialog" open');
 	});
 
 	test("parses SSH public key formats and renders fingerprint and known_hosts in the dialog", async () => {
@@ -109,11 +110,11 @@ describe("the hero What is this? dialog and host key verification", () => {
 		);
 
 		const withKey = await htmlOf((_model, h) =>
-			whatIsDialogView("", h, configured)
+			whatIsDialogView(true, "", h, configured)
 		);
 
-		expect(withKey).toContain('role="dialog"');
-		expect(withKey).toContain('aria-modal="true"');
+		expect(withKey).toContain('<dialog id="what-is-dialog"');
+		expect(withKey).toContain('aria-labelledby="what-is-title"');
 		expect(withKey).toContain("ssh supervillain.sh");
 		expect(withKey).not.toContain("Inside the lobby");
 		expect(withKey).toContain('href="/guide/playing"');
@@ -124,7 +125,7 @@ describe("the hero What is this? dialog and host key verification", () => {
 		expect(withKey).not.toContain("—");
 
 		const fallback = await htmlOf((_model, h) =>
-			whatIsDialogView("", h, relayInfoFrom("supervillain.sh", "", ""))
+			whatIsDialogView(true, "", h, relayInfoFrom("supervillain.sh", "", ""))
 		);
 
 		expect(fallback).toContain(

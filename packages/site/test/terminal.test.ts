@@ -32,7 +32,6 @@ const START: Model = {
 	demo: DEMO,
 	copied: false,
 	copiedBlock: "",
-	copyToken: 0,
 	whatIsOpen: false,
 	protocolRuleset: "draw-steel",
 	protocolRole: "gm",
@@ -302,7 +301,7 @@ describe("the hero ASCII wave field", () => {
 
 describe("the front page", () => {
 	test("leads with the join command, ASCII wave canvas, and a quiet copy hint", async () => {
-		const html = await htmlOf((model, h) => h.div([], homeView(model, h)));
+		const html = await htmlOf((model, h) => h.div.children(homeView(model, h)));
 
 		expect(html).toContain('<span class="g-ssh">ssh</span>');
 		expect(html).toContain("supervillain.sh");
@@ -315,7 +314,7 @@ describe("the front page", () => {
 	});
 
 	test("explains itself below the fold", async () => {
-		const html = await htmlOf((model, h) => h.div([], homeView(model, h)));
+		const html = await htmlOf((model, h) => h.div.children(homeView(model, h)));
 
 		expect(html).toContain("Your terminal is the table.");
 		expect(html).toContain("Zero friction at game night");

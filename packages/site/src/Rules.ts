@@ -1,5 +1,5 @@
+import { UiSchema } from "@effect/ui";
 import { Result, Schema, Struct } from "effect";
-import { defineTaggedUnion } from "foldkit/schema";
 
 import {
 	apart,
@@ -30,7 +30,7 @@ const Spot = Schema.Struct({ x: Schema.Int, y: Schema.Int });
 
 const Id = Schema.String;
 
-export const Happened = defineTaggedUnion({
+export const Happened = UiSchema.TaggedEnum({
 	MapLoaded: {
 		id: Id,
 		name: Schema.String,
@@ -274,7 +274,7 @@ export const isNatural = (dice: ReadonlyArray<number>): boolean =>
 
 const afterMove = (
 	state: TableState,
-	event: typeof Happened.Moved.Type
+	event: typeof Happened.cases.Moved.Type
 ): TableState => {
 	const own = state.turn === event.id;
 	const dash = own && event.main && !state.dashed;
@@ -357,7 +357,7 @@ export const labelOf = (actor: string): string =>
 const nameOf = (id: string): string =>
 	FIGHTERS.find((fighter) => fighter.id === id)?.name ?? id;
 
-const movedText = (event: typeof Happened.Moved.Type): string => {
+const movedText = (event: typeof Happened.cases.Moved.Type): string => {
 	const to = event.path.at(-1);
 	const where = to === undefined ? "where it stood" : nameOfSquare(to);
 	const how = event.main ? ", with the main action" : "";
@@ -400,7 +400,7 @@ const staminaText = (state: TableState, id: string, amount: number): string => {
 
 const bledText = (
 	state: TableState,
-	event: typeof Happened.Bled.Type
+	event: typeof Happened.cases.Bled.Type
 ): string => {
 	const loss = event.roll + event.level;
 
@@ -415,7 +415,7 @@ const intoText = (stopped: string): string => {
 	return stopped === "wall" ? ", into a wall" : `, into ${nameOf(stopped)}`;
 };
 
-const pushText = (event: typeof Happened.ForceMoved.Type): string => {
+const pushText = (event: typeof Happened.cases.ForceMoved.Type): string => {
 	const to = event.path.at(-1);
 	const into = intoText(event.stopped);
 
@@ -430,7 +430,7 @@ const pushText = (event: typeof Happened.ForceMoved.Type): string => {
 
 const naturalText = (
 	state: TableState,
-	event: typeof Happened.PowerRolled.Type
+	event: typeof Happened.cases.PowerRolled.Type
 ): string => {
 	if (!isNatural(event.dice)) {
 		return "";
@@ -443,7 +443,7 @@ const naturalText = (
 
 const rollText = (
 	state: TableState,
-	event: typeof Happened.PowerRolled.Type
+	event: typeof Happened.cases.PowerRolled.Type
 ): Array<string> => {
 	const fighter = fighterOf(event.id);
 	const used = abilityOf(fighter, event.ability);

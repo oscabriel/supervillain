@@ -2,59 +2,59 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 
 import { Option } from "effect";
-import { fromString } from "foldkit/url";
 
 import { acknowledgmentsView } from "../src/Acknowledgments.ts";
+import { DOCS } from "../src/Content.ts";
 import { pageView } from "../src/Layout.ts";
+import { normalizeRoute } from "../src/Main.ts";
 import {
 	acknowledgmentsRouter,
 	AppRoute,
 	docRouter,
 	protocolRouter,
-	urlToAppRoute,
 } from "../src/Route.ts";
 import { htmlOf } from "./render.ts";
 
-const routeOf = (path: string) =>
-	Option.map(
-		fromString(`https://supervillain.example.com${path}`),
-		urlToAppRoute
-	);
+const parsed = (url: string): AppRoute =>
+	Option.getOrThrow(AppRoute.parse(url));
 
 describe("the site's addresses", () => {
 	test("are the front page, the guide, protocol reference, a guide page, and acknowledgments", () => {
-		expect(routeOf("/")).toStrictEqual(Option.some(AppRoute.Home()));
-		expect(routeOf("/guide")).toStrictEqual(Option.some(AppRoute.Docs()));
-		expect(routeOf("/guide/protocol")).toStrictEqual(
-			Option.some(AppRoute.Protocol())
+		expect(parsed("/")).toStrictEqual(AppRoute.Home());
+		expect(parsed("/guide")).toStrictEqual(AppRoute.Docs());
+		expect(parsed("/guide/protocol")).toStrictEqual(AppRoute.Protocol());
+		expect(parsed("/guide/protocol/")).toStrictEqual(AppRoute.Protocol());
+		expect(parsed("/guide/hosting")).toStrictEqual(
+			AppRoute.Doc({ params: { slug: "hosting" } })
 		);
-		expect(routeOf("/guide/protocol/")).toStrictEqual(
-			Option.some(AppRoute.Protocol())
-		);
-		expect(routeOf("/guide/hosting")).toStrictEqual(
-			Option.some(AppRoute.Doc({ slug: "hosting" }))
-		);
-		expect(routeOf("/acknowledgments")).toStrictEqual(
-			Option.some(AppRoute.Acknowledgments())
+		expect(parsed("/acknowledgments")).toStrictEqual(
+			AppRoute.Acknowledgments()
 		);
 		expect(protocolRouter()).toBe("/guide/protocol");
 	});
 
-	test("send anything else to not found", () => {
-		expect(routeOf("/nowhere/at/all")).toStrictEqual(
-			Option.some(AppRoute.NotFound({ path: "/nowhere/at/all" }))
+	test("send unknown paths and unknown guide slugs to not found", () => {
+		expect(parsed("/nowhere/at/all")).toStrictEqual(
+			AppRoute.NotFound({ params: { "*": "nowhere/at/all" } })
 		);
-		expect(routeOf("/blog")).toStrictEqual(
-			Option.some(AppRoute.NotFound({ path: "/blog" }))
+		expect(parsed("/blog")).toStrictEqual(
+			AppRoute.NotFound({ params: { "*": "blog" } })
+		);
+		expect(DOCS.length).toBe(5);
+		expect(normalizeRoute(parsed("/guide/playing"))).toStrictEqual(
+			AppRoute.Doc({ params: { slug: "playing" } })
+		);
+		expect(normalizeRoute(parsed("/guide/no-such-page"))).toStrictEqual(
+			AppRoute.NotFound({ params: { "*": "guide/no-such-page" } })
 		);
 	});
 
 	test("are the same page with a slash at the end", () => {
-		expect(routeOf("/acknowledgments/")).toStrictEqual(
-			Option.some(AppRoute.Acknowledgments())
+		expect(parsed("/acknowledgments/")).toStrictEqual(
+			AppRoute.Acknowledgments()
 		);
-		expect(routeOf("/guide/playing/")).toStrictEqual(
-			Option.some(AppRoute.Doc({ slug: "playing" }))
+		expect(parsed("/guide/playing/")).toStrictEqual(
+			AppRoute.Doc({ params: { slug: "playing" } })
 		);
 	});
 

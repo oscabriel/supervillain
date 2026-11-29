@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { parseMarkdownWithFrontmatter } from "@foldkit/markdown/vite";
+import { MarkdownParser } from "@effect/ui/html";
 import { Option } from "effect";
 
 import { Frontmatter } from "../src/Frontmatter.ts";
@@ -20,7 +20,7 @@ const written = (folder: string) =>
 			return {
 				slug: slugOf(file),
 				source,
-				parsed: parseMarkdownWithFrontmatter(source, {
+				parsed: MarkdownParser.parseMarkdownWithFrontmatter(source, {
 					frontmatter: Frontmatter,
 				}),
 			};
@@ -43,7 +43,7 @@ const linksIn = (source: string): Array<string> =>
 	);
 
 const fieldOf = (page: (typeof docs)[number], field: string): string =>
-	Option.match(page.parsed.maybeFrontmatter, {
+	Option.match(page.parsed.frontmatter, {
 		onNone: () => "",
 		onSome: (fields) => fields[field] ?? "",
 	});

@@ -14,16 +14,13 @@
 		"destroy": "bunx --bun alchemy destroy --env-file ../../.env --stage prod"
 	},
 	"dependencies": {
-		"@foldkit/markdown": "catalog:",
+		"@effect/ui": "catalog:",
 		"@supervillain/domain": "workspace:*",
-		"effect": "catalog:",
-		"foldkit": "catalog:"
+		"effect": "catalog:"
 	},
 	"devDependencies": {
 		"@alchemy.run/cloudflare": "catalog:",
-		"@alchemy.run/frontend-frameworks": "catalog:",
 		"@effect/platform-bun": "catalog:",
-		"@foldkit/vite-plugin": "catalog:",
 		"alchemy": "catalog:",
 		"vite": "catalog:"
 	}
