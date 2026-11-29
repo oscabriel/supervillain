@@ -28,6 +28,7 @@ import { Argument, CliError, Command, Flag } from "effect/cli";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 
+import { cloudCommand } from "./cloud/cli.ts";
 import { CAMPAIGN_FILE } from "./content/campaignFile.ts";
 import {
 	CampaignError,
@@ -1548,11 +1549,13 @@ Command.make(
 		mcpCommand,
 		updateCommand,
 		relayCommand,
+		cloudCommand,
 	]),
 	Command.run({ version: VERSION }),
 	Effect.catchTags({
 		CampaignConfigInvalid: fail,
 		CampaignError: fail,
+		CloudCliError: fail,
 		ContentInvalid: fail,
 		CheckError: fail,
 		ContentReadError: fail,

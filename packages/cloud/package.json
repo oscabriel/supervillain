@@ -1,0 +1,28 @@
+{
+	"name": "@supervillain/cloud",
+	"version": "0.0.0",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./worker": "./src/worker.ts"
+	},
+	"scripts": {
+		"plan": "bunx --bun alchemy plan --env-file ../../.env --stage prod",
+		"deploy": "bunx --bun alchemy deploy --env-file ../../.env --stage prod",
+		"destroy": "bunx --bun alchemy destroy --env-file ../../.env --stage prod"
+	},
+	"dependencies": {
+		"@alchemy.run/domain": "catalog:",
+		"@supervillain/cloud-protocol": "workspace:*",
+		"@supervillain/domain": "workspace:*",
+		"@supervillain/platform-do": "workspace:*",
+		"effect": "catalog:"
+	},
+	"devDependencies": {
+		"@alchemy.run/cloudflare": "catalog:",
+		"alchemy": "catalog:"
+	}
+}

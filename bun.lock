@@ -27,15 +27,51 @@
         "@effect/platform-bun": "catalog:",
         "@opentui/core": "catalog:",
         "@opentui/solid": "catalog:",
+        "@supervillain/cloud": "workspace:*",
+        "@supervillain/cloud-protocol": "workspace:*",
         "@supervillain/domain": "workspace:*",
+        "@supervillain/platform-do": "workspace:*",
         "@supervillain/platform-jsonl": "workspace:*",
         "@supervillain/ssh": "workspace:*",
         "effect": "catalog:",
         "solid-js": "catalog:",
       },
     },
+    "packages/cloud": {
+      "name": "@supervillain/cloud",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/domain": "catalog:",
+        "@supervillain/cloud-protocol": "workspace:*",
+        "@supervillain/domain": "workspace:*",
+        "@supervillain/platform-do": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@alchemy.run/cloudflare": "catalog:",
+        "alchemy": "catalog:",
+      },
+    },
+    "packages/cloud-protocol": {
+      "name": "@supervillain/cloud-protocol",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/domain": "catalog:",
+        "@supervillain/domain": "workspace:*",
+        "effect": "catalog:",
+      },
+    },
     "packages/domain": {
       "name": "@supervillain/domain",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/domain": "catalog:",
+        "alchemy": "catalog:",
+        "effect": "catalog:",
+      },
+    },
+    "packages/platform-do": {
+      "name": "@supervillain/platform-do",
       "version": "0.0.0",
       "dependencies": {
         "@alchemy.run/domain": "catalog:",
@@ -558,7 +594,13 @@
 
     "@sindresorhus/merge-streams": ["@sindresorhus/merge-streams@4.0.0", "", {}, "sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ=="],
 
+    "@supervillain/cloud": ["@supervillain/cloud@workspace:packages/cloud"],
+
+    "@supervillain/cloud-protocol": ["@supervillain/cloud-protocol@workspace:packages/cloud-protocol"],
+
     "@supervillain/domain": ["@supervillain/domain@workspace:packages/domain"],
+
+    "@supervillain/platform-do": ["@supervillain/platform-do@workspace:packages/platform-do"],
 
     "@supervillain/platform-jsonl": ["@supervillain/platform-jsonl@workspace:packages/platform-jsonl"],
 
