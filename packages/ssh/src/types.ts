@@ -83,7 +83,6 @@ export interface Timeouts {
 	readonly sessionStartMs?: number;
 	readonly keepaliveMs?: number;
 	readonly keepaliveCount?: number;
-	readonly proxyHeaderMs?: number;
 }
 
 export interface ServeOptions {
@@ -91,7 +90,6 @@ export interface ServeOptions {
 	readonly port: number;
 	readonly host: string;
 	readonly allowGuests?: boolean;
-	readonly proxyProtocol?: boolean;
 	readonly trustedRelayKeys?: ReadonlyArray<string>;
 	readonly limits?: Limits;
 	readonly timeouts?: Timeouts;

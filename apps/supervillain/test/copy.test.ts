@@ -8,9 +8,6 @@ const PRINTED = [
 	"apps/supervillain/src",
 	"packages/domain/src",
 	"packages/platform-jsonl/src",
-	"packages/platform-do/src",
-	"packages/cloud-protocol/src",
-	"packages/cloud/src",
 	"packages/ssh/src",
 	"scripts",
 ];
