@@ -4,16 +4,16 @@ A terminal-first virtual tabletop. Players type `ssh <handle>/<table>@<host>` an
 
 ## Where things stand
 
-We rebuilt small from a cleared tree, then re-architected the domain and hardened the entire workspace to strict Effect 4 + zero-comment + zero-assertion standards. `ASSESSMENT.md` holds the original plan and §9 is the living record of play decisions; canonical design records now live in `docs/adr/`, `docs/issues/`, `docs/how-it-works.md`, `docs/rulesets/`, `GLOSSARY.md`, `NOTICE`, and `docs/ORC-NOTICE.md`.
+We rebuilt small from a cleared tree, then re-architected the domain and hardened the entire workspace to strict Effect 4 + zero-comment + zero-assertion standards. Canonical design records live in `docs/adr/`, `docs/issues/`, `docs/how-it-works.md`, `docs/rulesets/`, `GLOSSARY.md`, `NOTICE`, and `docs/ORC-NOTICE.md`.
 
 - The previous build is tagged `archive/2026-09-exploration`; Spikes A and B live at `archive/2026-09-spikes`; Spikes C and D live in `spikes/` (skipped by root lint and format).
 - All four rulesets (`draw-steel`, `set-world`, `pf2e`, `freeform`), typed Markdown campaign content with `supervillain check` and `supervillain schema`, the campaign stage domain (cards, codex, trackers, recap; ADRs 0017–0019), the `@alchemy.run/domain` + `@supervillain/platform-jsonl` engine, the post-quantum SSH server, the OpenTUI table (text + kitty picture map + mouse + GM prep panel), the relay + lobby, the agent MCP control plane (local `mcp.sock` + `supervillain mcp`, the `mcp-1@supervillain.sh` SSH subsystem, remote GMs in `gm_keys`; ADR 0020), release binaries with the `supervillain update` self-updater, and the public Effect UI site (`packages/site`) are built and green.
 - The public site and the public relay are deployed (the relay runs on a Linux VPS with players on port 22, auto-upgraded on every stable `v*` release; the public site auto-deploys on pushes to `main` touching `packages/site/**`, `packages/domain/**`, or `scripts/install.sh`).
-- Next is Session Zero at a live table (ASSESSMENT §8).
+- Next is Session Zero at a live table.
 
 ## Rules
 
-- **Product decisions come from play.** Settle them with throwaway prototypes and real people at a table, then record them in `ASSESSMENT.md` §9 as the decision plus its evidence (date and what happened).
+- **Product decisions come from play.** Settle them with throwaway prototypes and real people at a table, then record durable architectural decisions in `docs/adr/`.
 - **Docs describe the present.** Rewrite them freely; git holds the history. Don't append corrections.
 - **No ADR without code in the same change.**
 - **Zero comments and zero type assertions.** Every tracked source, test, config, YAML, CSS, HTML, and shell file passes `bun run check` with zero warnings, zero comments (enforced by `supervillain/no-comments` and `tools/oxlint/supervillain/comments.ts`), and zero non-`as const` type assertions. `examples/campaign/**` teaches by YAML comment and is the one exemption. Ternaries never nest (`anti-slop/max-ternary-depth` is 1). Durable "why" belongs in `docs/adr/`, workarounds in `docs/issues/`, terms in `GLOSSARY.md`, and attributions in `NOTICE` / `docs/ORC-NOTICE.md`.
@@ -30,7 +30,7 @@ We rebuilt small from a cleared tree, then re-architected the domain and hardene
 - Randomness and derived external facts (sheets, maps, stage cards, set.world rolls, clock timestamps) go in the command/event payload when accepted. Replay never rolls and never reads files.
 - The single writer (`events.lock`) halts on an event it can't apply or an unexpected file length; lenient readers (`supervillain check`, `readLog`) skip unknown events loudly.
 - Agents go through the same `intake` as a typed line: an MCP tool's arguments never carry a command's host-fact keys (`HOST_FACT_KEYS`), and a player's MCP state holds only what their seat draws.
-- Your SSH key is your identity: one key, one identity. Display names are separate (`ASSESSMENT.md` Q9).
+- Your SSH key is your identity: one key, one identity. Display names are separate.
 
 ## Stack & Workspace Layout
 

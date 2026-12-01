@@ -2,7 +2,7 @@
 
 ## MEKMODE (Dings Mode and Text Mode)
 
-The 1-bit 8×12 bitmap atlases in `apps/supervillain/src/table/atlas/dings.ts`, `apps/supervillain/src/table/atlas/text.ts`, and `packages/site/src/Mekmode.ts` are derived from MEKMODE (Version `1.000;hotconv 1.0.109;makeotfexe 2.5.65596`) by Michael Micasso (MEK.txt), used with the author's permission granted to Oscar Gabriel (recorded 2026-10-22 in `ASSESSMENT.md` §9 Q7).
+The 1-bit 8×12 bitmap atlases in `apps/supervillain/src/table/atlas/dings.ts`, `apps/supervillain/src/table/atlas/text.ts`, and `packages/site/src/Mekmode.ts` are derived from MEKMODE (Version `1.000;hotconv 1.0.109;makeotfexe 2.5.65596`) by Michael Micasso (MEK.txt), used with the author's permission granted to Oscar Gabriel (2026-10-22).
 
 - Font page: <https://mektxt.com/fonts/mekmode>
 - Source: <https://www.mek.gallery/mekmode-otf> (accessed 2026-07-30)

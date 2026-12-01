@@ -1,6 +1,6 @@
-# Spike C: Draw Steel combat on paper (ASSESSMENT Q5)
+# Spike C: Draw Steel combat on paper
 
-Throwaway. It answers: **what is the minimum Draw Steel a table needs so that nobody reaches for paper during a real combat?** The output is a command list and a list of data sources, both checked against what actually happened at a table. The result goes into ASSESSMENT §9, Q5, and then this folder is deleted.
+Throwaway. It answers: **what is the minimum Draw Steel a table needs so that nobody reaches for paper during a real combat?** The output is a command list and a list of data sources, both checked against what actually happened at a table. Once validated at a table, this folder can be deleted.
 
 It has two passes:
 
@@ -120,7 +120,7 @@ The tally should show whether:
 - It requires the exact independent-product notice, both in the product and on its web page.
 - Anything we bundle must trace to one of those documents. Help text quoting the rules is allowed; screenshots are not.
 
-## What to record in §9
+## What to record
 
 - The tally counts by verb, sorted.
 - Which predicted commands never came up, and which unpredicted ones did.

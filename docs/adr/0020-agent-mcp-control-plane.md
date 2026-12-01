@@ -20,7 +20,7 @@ A player's state (`get_table_state`, `supervillain://table/state`) is only `{ se
 
 - An agent is one more seat at the table. Going through `intake` and `Table.send` keeps the log, replay, undo and refusals exactly what they are for a person typing.
 - The tool schemas are the commands' own classes, so a new command or field is a new tool argument with nothing to keep in step by hand; dropping the host-fact keys is what keeps "the host fills this" true when the caller is a program that can type anything.
-- A local socket needs nothing but the folder, and the SSH subsystem needs nothing but the `ssh` and key a player already joins with: no install, no account, and the same identity rule as a seat (ASSESSMENT Q9).
+- A local socket needs nothing but the folder, and the SSH subsystem needs nothing but the `ssh` and key a player already joins with: no install, no account, and the same identity rule as a seat.
 - A fresh `McpServer` per session is the only way to give one connection a GM's tools and the next a player's: the layer memoizes its registry.
 
 ## What breaks if you change this
