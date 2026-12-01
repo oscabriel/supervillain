@@ -48,6 +48,11 @@ export interface PrepSource {
 	readonly sync?: Accessor<PrepItem | undefined>;
 }
 
+export interface GuideSource {
+	readonly bots: Accessor<boolean>;
+	readonly setBots: (on: boolean) => Promise<void>;
+}
+
 export interface MapToken {
 	readonly id: string;
 	readonly mark: string;
@@ -114,6 +119,7 @@ export interface TableView {
 	readonly map?: Accessor<MapView | undefined>;
 	readonly actions?: (id: string) => ReadonlyArray<TokenAction> | undefined;
 	readonly prep?: PrepSource;
+	readonly guide?: GuideSource;
 	readonly knocks?: Accessor<ReadonlyArray<KnockShown>>;
 	readonly stage?: Accessor<StageView | undefined>;
 	readonly party?: Accessor<ReadonlyArray<PartyMember>>;

@@ -567,8 +567,12 @@ describe("keyAction: Alt and a digit shows or hides a panel", () => {
 			kind: "panel",
 			panel: "prep",
 		});
+		expect(keyAction(parsed("\u001B6"))).toEqual({
+			kind: "panel",
+			panel: "guide",
+		});
 
-		for (const bytes of ["\u001B6", "\u001B9", "\u001B0"]) {
+		for (const bytes of ["\u001B7", "\u001B9", "\u001B0"]) {
 			expect(keyAction(parsed(bytes))).toEqual({ kind: "none" });
 		}
 

@@ -6,7 +6,14 @@ import type { FileSystem, Path } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { examplePath } from "../content/newCampaign.ts";
+import {
+	SANDBOX_JOIN_HINT,
+	SANDBOX_ROOM,
+	SANDBOX_SETUP,
+} from "../host/sandbox.ts";
 import { PLAYER_RATE, SANDBOX_LOG_CAP } from "../host/TableRoom.ts";
+
+export { SANDBOX_ROOM, SANDBOX_SETUP };
 
 export interface SandboxOptions {
 	readonly live?: number;
@@ -58,20 +65,6 @@ export const sandboxLimits = (options: SandboxOptions = {}): SandboxLimits => ({
 	campaignDir: options.campaignDir,
 });
 
-export const SANDBOX_ROOM = "try";
-
-export const SANDBOX_SETUP: ReadonlyArray<string> = [
-	"/map ford-road",
-	"/hero brann",
-	"/hero ilsa",
-	"/add bandit-chief",
-	"/add bandit-bruiser",
-	"/place brann b5",
-	"/place ilsa b7",
-	"/place bandit-chief p5",
-	"/place bandit-bruiser h5",
-];
-
 const SETUP_RATE_KEY = "sandbox:setup";
 
 const IDLE_TICK_MS = 1000;
@@ -80,7 +73,7 @@ export const SANDBOX_CLOSING =
 	"This sandbox table closes in a minute; nothing here is saved.";
 
 const SANDBOX_HELP =
-	"This is a sandbox: a private Draw Steel table in the relay's memory. Nothing is saved, and it closes when you leave (Ctrl-C).";
+	"This is a sandbox: a private Draw Steel table in the relay's memory. Nothing is saved, and it closes when you leave (Ctrl-C). /guide reopens the walkthrough; /bots on|off toggles hero bots.";
 
 export const NO_SANDBOXES = "This relay offers no sandbox tables.";
 
@@ -181,17 +174,17 @@ export const sandboxGate = (limits: SandboxLimits): SandboxGate => {
 const tableModules = Effect.promise(async () => {
 	await import("../../preload.ts");
 
-	const [services, seat, line] = await Promise.all([
+	const [services, seat, sandbox] = await Promise.all([
 		import("../host/services.ts"),
 		import("../host/Seat.ts"),
-		import("../host/line.ts"),
+		import("../host/sandbox.ts"),
 	]);
 
 	return {
 		sandboxServices: services.sandboxServices,
 		openSeat: seat.openSeat,
 		mountTable: seat.mountTable,
-		runLine: line.runLine,
+		prepareSandbox: sandbox.prepareSandbox,
 	};
 });
 
@@ -232,20 +225,9 @@ const played = (
 				.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 		);
 
-		yield* Effect.forEach(
-			SANDBOX_SETUP.entries(),
-			([at, line]) =>
-				modules
-					.runLine(GM, line, "seat", `${SETUP_RATE_KEY}:${at}`)
-					.pipe(
-						Effect.tap((reply) =>
-							reply.kind === "refusal"
-								? Effect.logWarning(`sandbox: ${line}: ${reply.text}`)
-								: Effect.void
-						)
-					),
-			{ concurrency: 1, discard: true }
-		).pipe(Effect.provideContext(context));
+		const guide = yield* modules
+			.prepareSandbox(SETUP_RATE_KEY)
+			.pipe(Effect.provideContext(context));
 
 		const alert = yield* SubscriptionRef.make<string | undefined>(undefined);
 
@@ -255,7 +237,8 @@ const played = (
 				room: SANDBOX_ROOM,
 				leave: shell.close,
 				helpFooter: SANDBOX_HELP,
-				joinHint: "a sandbox table: nothing is saved",
+				joinHint: SANDBOX_JOIN_HINT,
+				guide,
 				alert: {
 					get: SubscriptionRef.get(alert),
 					changes: SubscriptionRef.changes(alert),

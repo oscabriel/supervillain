@@ -2,7 +2,14 @@ import { listIf } from "@supervillain/domain";
 
 import type { Layout } from "./input.ts";
 
-export const PANELS = ["band", "map", "feed", "reply", "prep"] as const;
+export const PANELS = [
+	"band",
+	"map",
+	"feed",
+	"reply",
+	"prep",
+	"guide",
+] as const;
 
 export type Panel = (typeof PANELS)[number];
 
@@ -12,6 +19,7 @@ export interface Panels {
 	readonly feed: boolean;
 	readonly reply: boolean;
 	readonly prep: boolean;
+	readonly guide: boolean;
 	readonly mapFirst: boolean;
 }
 
@@ -21,6 +29,7 @@ export const ALL_SHOWN: Panels = {
 	feed: true,
 	reply: true,
 	prep: false,
+	guide: false,
 	mapFirst: false,
 };
 
@@ -28,11 +37,16 @@ export const panelNumber = (panel: Panel): number => PANELS.indexOf(panel) + 1;
 
 export const panelOf = (n: number): Panel | undefined => PANELS[n - 1];
 
-export const panelsOf = (prep: boolean): ReadonlyArray<Panel> =>
-	prep ? PANELS : PANELS.filter((p) => p !== "prep");
+export const panelsOf = (prep: boolean, guide = false): ReadonlyArray<Panel> =>
+	PANELS.filter((p) => (prep || p !== "prep") && (guide || p !== "guide"));
 
-export const panelKeys = (prep: boolean): string =>
-	`Alt+1-${panelsOf(prep).length}`;
+export const panelKeys = (prep: boolean, guide = false): string => {
+	if (!prep && guide) {
+		return "Alt+1-4,6";
+	}
+
+	return `Alt+1-${panelsOf(prep, guide).length}`;
+};
 
 const SUPERSCRIPT = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"];
 
@@ -75,7 +89,7 @@ export const viewPreset = (p: Panels, layout: Layout | "toggle"): Panels => {
 		return p.map ? { ...p, map: false } : { ...p, map: true, mapFirst: false };
 	}
 
-	const preset = { ...ALL_SHOWN, prep: p.prep };
+	const preset = { ...ALL_SHOWN, prep: p.prep, guide: p.guide };
 
 	if (layout === "map") {
 		return { ...preset, mapFirst: true };

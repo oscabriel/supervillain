@@ -34,18 +34,32 @@ const allHiddenLine = (available: ReadonlyArray<Panel>, width: number) =>
 
 describe("the panels, as data", () => {
 	test("numbered in screen order, each title led by its key as a superscript", () => {
-		expect(PANELS).toEqual(["band", "map", "feed", "reply", "prep"]);
-		expect([1, 2, 3, 4, 5, 6].map(panelOf)).toEqual([
+		expect(PANELS).toEqual(["band", "map", "feed", "reply", "prep", "guide"]);
+		expect([1, 2, 3, 4, 5, 6, 7].map(panelOf)).toEqual([
 			"band",
 			"map",
 			"feed",
 			"reply",
 			"prep",
+			"guide",
 			undefined,
 		]);
-		expect(PANELS.map(panelMark)).toEqual(["¹", "²", "³", "⁴", "⁵"]);
+		expect(PANELS.map(panelMark)).toEqual(["¹", "²", "³", "⁴", "⁵", "⁶"]);
 		expect(panelsOf(false)).toEqual(["band", "map", "feed", "reply"]);
-		expect([panelKeys(false), panelKeys(true)]).toEqual(["Alt+1-4", "Alt+1-5"]);
+		expect(panelsOf(true)).toEqual(["band", "map", "feed", "reply", "prep"]);
+		expect(panelsOf(true, true)).toEqual([
+			"band",
+			"map",
+			"feed",
+			"reply",
+			"prep",
+			"guide",
+		]);
+		expect([panelKeys(false), panelKeys(true), panelKeys(true, true)]).toEqual([
+			"Alt+1-4",
+			"Alt+1-5",
+			"Alt+1-6",
+		]);
 		expect(marked(" feed ", panelMark("feed"))).toBe(" ³ feed ");
 		expect(marked(" round 2 · Malice 5 ", "¹")).toBe(" ¹ round 2 · Malice 5 ");
 		expect(marked(" feed ", undefined)).toBe(" feed ");
@@ -114,6 +128,7 @@ describe("the panels, as data", () => {
 			feed: false,
 			reply: false,
 			prep: false,
+			guide: false,
 			mapFirst: false,
 		};
 

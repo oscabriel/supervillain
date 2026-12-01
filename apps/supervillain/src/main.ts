@@ -1,7 +1,6 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import {
 	DEFAULT_RULESET,
-	GM,
 	MAP_SEED_MAX,
 	RULESET_NAMES as RULESETS,
 } from "@supervillain/domain";
@@ -46,6 +45,7 @@ import {
 	relayJoinCommand,
 	roomSlug,
 } from "./host/RelayLink.ts";
+import { SANDBOX_JOIN_HINT, SANDBOX_ROOM } from "./host/sandbox.ts";
 import { SANDBOX_LOG_CAP } from "./host/TableRoom.ts";
 import type { TableServerOptions } from "./host/TableServer.ts";
 import { GmConfig } from "./launcher/GmConfig.ts";
@@ -66,7 +66,6 @@ import {
 	isTableName,
 	TABLE_RULE,
 } from "./relay/protocol.ts";
-import { SANDBOX_ROOM, SANDBOX_SETUP } from "./relay/sandbox.ts";
 import { runUpdate } from "./update.ts";
 import { VERSION } from "./version.ts";
 
@@ -928,22 +927,22 @@ const make = Command.make(
 );
 
 const LOCAL_SANDBOX_HELP =
-	"This is a sandbox: a private Draw Steel table in memory. Nothing is saved, and it closes when you leave (Ctrl-C).";
+	"This is a sandbox: a private Draw Steel table in memory. Nothing is saved, and it closes when you leave (Ctrl-C). /guide reopens the walkthrough; /bots on|off toggles hero bots.";
 
 const openLocalSandbox = Effect.fn("main.openLocalSandbox")(function* () {
 	const modules = yield* Effect.promise(async () => {
 		await import("../preload.ts");
 
-		const [services, seat, line] = await Promise.all([
+		const [services, seat, sandbox] = await Promise.all([
 			import("./host/services.ts"),
 			import("./host/LocalSeat.ts"),
-			import("./host/line.ts"),
+			import("./host/sandbox.ts"),
 		]);
 
 		return {
 			sandboxServices: services.sandboxServices,
 			localSeat: seat.localSeat,
-			runLine: line.runLine,
+			prepareSandbox: sandbox.prepareSandbox,
 		};
 	});
 
@@ -957,26 +956,16 @@ const openLocalSandbox = Effect.fn("main.openLocalSandbox")(function* () {
 		Effect.gen(function* () {
 			const context = yield* Layer.build(layer);
 
-			yield* Effect.forEach(
-				SANDBOX_SETUP.entries(),
-				([at, line]) =>
-					modules
-						.runLine(GM, line, "seat", `local-sandbox:${at}`)
-						.pipe(
-							Effect.tap((reply) =>
-								reply.kind === "refusal"
-									? Effect.logWarning(`sandbox: ${line}: ${reply.text}`)
-									: Effect.void
-							)
-						),
-				{ concurrency: 1, discard: true }
-			).pipe(Effect.provideContext(context));
+			const guide = yield* modules
+				.prepareSandbox("local-sandbox")
+				.pipe(Effect.provideContext(context));
 
 			yield* modules
 				.localSeat({
 					room: SANDBOX_ROOM,
 					helpFooter: LOCAL_SANDBOX_HELP,
-					joinHint: "a sandbox table: nothing is saved",
+					joinHint: SANDBOX_JOIN_HINT,
+					guide,
 				})
 				.pipe(Effect.provideContext(context));
 		})

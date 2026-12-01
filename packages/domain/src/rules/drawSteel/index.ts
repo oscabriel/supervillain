@@ -133,3 +133,5 @@ export {
 export { type MapToken, type MapView, mapView } from "./mapView.ts";
 
 export { marks } from "./state.ts";
+
+export { type AutoHeroOptions, decideAutoHeroStep } from "./autoHero.ts";

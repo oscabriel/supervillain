@@ -73,6 +73,8 @@ describe("relay: try a table", () => {
 				const table = shown(terminal);
 				expect(table).toContain("supervillain · try");
 				expect(table).toContain("The Ford Road");
+				expect(table).toContain("⁶ guide");
+				expect(table).toContain("Start the fight");
 				expect(table).toContain("Brann is placed at b5.");
 				expect(table).toContain("Ilsa is placed at b7.");
 				expect(table).toContain("Bandit Chief is placed at p5.");

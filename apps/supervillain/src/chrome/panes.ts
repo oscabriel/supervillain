@@ -317,7 +317,7 @@ const sandboxPitch = (action: Row, colW: number): Array<Row> => [
 	],
 	[],
 	...words(
-		"Play the sample encounter as GM: Brann and Ilsa on the Ford Road against the bandits. Roll, move tokens, and run the fight.",
+		"Play the sample encounter as GM: Brann and Ilsa on the Ford Road against the bandits. A live guide walks you through the table while hero bots play the party.",
 		color.text,
 		colW
 	),

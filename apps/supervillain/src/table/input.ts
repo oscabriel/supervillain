@@ -1,5 +1,7 @@
 import { charsOf, isControl } from "@supervillain/domain";
 
+import { GUIDE_TABS } from "./guide.ts";
+import type { GuideTab } from "./guide.ts";
 import { panelOf } from "./panels.ts";
 import type { Panel } from "./panels.ts";
 
@@ -434,6 +436,8 @@ type Intent =
 	| { readonly kind: "focus"; readonly at: string }
 	| { readonly kind: "mouse"; readonly on: boolean | "toggle" }
 	| { readonly kind: "prep" }
+	| { readonly kind: "guide"; readonly tab?: GuideTab }
+	| { readonly kind: "bots"; readonly on: boolean | "toggle" }
 	| { readonly kind: "hint"; readonly text: string; readonly again: boolean }
 	| { readonly kind: "send"; readonly line: string };
 
@@ -500,6 +504,42 @@ const viewIntent = (arg: string): Intent => {
 export const PREP_IS_GMS =
 	"Only the GM prepares the game; /prep opens the GM's prep panel.";
 
+export const NO_GUIDE = "This table has no guide; /help lists the commands.";
+
+export const BOTS_ONLY_IN_TRY = "Hero bots are only in Try a Table.";
+
+const guideIntent = (arg: string): Intent => {
+	const lower = arg.toLowerCase();
+
+	if (lower === "") {
+		return { kind: "guide" };
+	}
+
+	const tab = GUIDE_TABS.find((t) => t === lower);
+
+	return tab === undefined
+		? { kind: "hint", text: "Usage: /guide [tour|keys|try]", again: false }
+		: { kind: "guide", tab };
+};
+
+const toggleIntent = (
+	kind: "mouse" | "bots",
+	arg: string,
+	usage: string
+): Intent => {
+	const lower = arg.toLowerCase();
+
+	if (lower === "") {
+		return { kind, on: "toggle" };
+	}
+
+	if (lower === "on" || lower === "off") {
+		return { kind, on: lower === "on" };
+	}
+
+	return { kind: "hint", text: usage, again: false };
+};
+
 export const intentFor = (
 	line: string,
 	mode: Mode,
@@ -527,6 +567,18 @@ export const intentFor = (
 			: { kind: "hint", text: PREP_IS_GMS, again: false };
 	}
 
+	if (word === "/guide") {
+		return guideIntent(line.slice(word.length).trim());
+	}
+
+	if (word === "/bots") {
+		return toggleIntent(
+			"bots",
+			line.slice(word.length).trim(),
+			"Usage: /bots [on|off]"
+		);
+	}
+
 	if (word === "/view") {
 		return viewIntent(line.slice(word.length).trim());
 	}
@@ -538,17 +590,11 @@ export const intentFor = (
 	}
 
 	if (word === "/mouse") {
-		const arg = line.slice(word.length).trim().toLowerCase();
-
-		if (arg === "") {
-			return { kind: "mouse", on: "toggle" };
-		}
-
-		if (arg === "on" || arg === "off") {
-			return { kind: "mouse", on: arg === "on" };
-		}
-
-		return { kind: "hint", text: "Usage: /mouse [on|off]", again: false };
+		return toggleIntent(
+			"mouse",
+			line.slice(word.length).trim(),
+			"Usage: /mouse [on|off]"
+		);
 	}
 
 	if (mode === "name" && !line.startsWith("/")) {
@@ -558,7 +604,12 @@ export const intentFor = (
 	return { kind: "send", line };
 };
 
-export const tableCompletions = (line: string): ReadonlyArray<string> => {
+const ON_OFF: ReadonlyArray<string> = ["on", "off"];
+
+export const tableCompletions = (
+	line: string,
+	guided = false
+): ReadonlyArray<string> => {
 	const start = line.trimStart().toLowerCase();
 
 	if (!start.startsWith("/")) {
@@ -568,18 +619,31 @@ export const tableCompletions = (line: string): ReadonlyArray<string> => {
 	const space = start.indexOf(" ");
 
 	if (space === -1) {
-		return "/view".startsWith(start) ? ["/view "] : [];
+		const names = guided ? ["/view ", "/guide ", "/bots "] : ["/view "];
+
+		return names.filter((n) => n.trim().startsWith(start));
 	}
 
-	if (start.slice(0, space) !== "/view") {
-		return [];
-	}
-
+	const cmd = start.slice(0, space);
 	const arg = start.slice(space + 1).trimStart();
 
-	return [...LAYOUTS, ...LOOKS, ...SLOTS].flatMap((l) =>
-		l.startsWith(arg) ? [`/view ${l}`] : []
-	);
+	if (cmd === "/view") {
+		return [...LAYOUTS, ...LOOKS, ...SLOTS].flatMap((l) =>
+			l.startsWith(arg) ? [`/view ${l}`] : []
+		);
+	}
+
+	if (guided && cmd === "/guide") {
+		return GUIDE_TABS.flatMap((t) =>
+			t.startsWith(arg) ? [`/guide ${t}`] : []
+		);
+	}
+
+	if (guided && cmd === "/bots") {
+		return ON_OFF.flatMap((o) => (o.startsWith(arg) ? [`/bots ${o}`] : []));
+	}
+
+	return [];
 };
 
 export interface KeyLike {

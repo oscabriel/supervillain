@@ -76,6 +76,7 @@ import type {
 	Present,
 	TableView,
 } from "../table/view.ts";
+import type { AutoHeroesControl } from "./AutoHeroes.ts";
 import { ContentWatch } from "./ContentWatch.ts";
 import { Knocks, knockCompletions } from "./Knocks.ts";
 import type { Knock } from "./Knocks.ts";
@@ -101,6 +102,7 @@ export interface SeatOptions {
 	readonly joinHint?: string;
 	readonly joinNote?: View<string>;
 	readonly alert?: View<string | undefined>;
+	readonly guide?: AutoHeroesControl;
 }
 
 const follow = <A>(
@@ -223,6 +225,9 @@ export const openSeat = (
 
 		const alert =
 			options.alert === undefined ? undefined : yield* follow(options.alert);
+
+		const bots =
+			options.guide === undefined ? undefined : yield* follow(options.guide.on);
 
 		const run = yield* FiberSet.makeRuntimePromise<TableServices>();
 		const fork = yield* FiberSet.makeRuntime<TableServices>();
@@ -479,6 +484,16 @@ export const openSeat = (
 
 		if (alert !== undefined) {
 			view.alert = alert;
+		}
+
+		if (options.guide !== undefined && bots !== undefined) {
+			const { guide } = options;
+			view.guide = {
+				bots,
+				setBots: async (enabled) => {
+					await run(guide.set(enabled));
+				},
+			};
 		}
 
 		return view;

@@ -27,11 +27,15 @@ import type { Accessor } from "solid-js";
 
 import { Band } from "./Band.tsx";
 import { Feed } from "./Feed.tsx";
+import { EMPTY_GUIDE_MARKS, guideWidth, markGuideCommand } from "./guide.ts";
+import type { GuideMarks, GuideTab } from "./guide.ts";
+import { Guide } from "./Guide.tsx";
 import { hanging } from "./hanging.ts";
 import { Header } from "./Header.tsx";
 import { HintRow, showsWidth } from "./HintRow.tsx";
 import {
 	backspace,
+	BOTS_ONLY_IN_TRY,
 	cancelCompletion,
 	clearToStart,
 	complete,
@@ -51,6 +55,7 @@ import {
 	moveLeft,
 	moveRight,
 	NAME_PROMPT,
+	NO_GUIDE,
 	PREP_IS_GMS,
 	remember,
 	restoreDraft,
@@ -139,6 +144,7 @@ import type { CodexState, Peek, StagePlan } from "./stage.ts";
 import { Stage } from "./Stage.tsx";
 import { color, people } from "./theme.ts";
 import type {
+	GuideSource,
 	KnockShown,
 	MapView,
 	PartyMember,
@@ -242,6 +248,12 @@ const MOUSE_ON =
 const MOUSE_OFF =
 	"mouse off: your terminal selects text as usual · /mouse on clicks again";
 
+const BOTS_ON =
+	"hero bots on: Brann and Ilsa take their own turns · /bots off pauses them";
+
+const BOTS_OFF =
+	"hero bots paused: you play both sides · /bots on resumes them";
+
 const said = (cause: unknown) =>
 	cause instanceof Error ? cause.message : String(cause);
 
@@ -304,7 +316,16 @@ export const App = (props: { view: TableView }) => {
 	const [line, setLine] = createSignal<LineState>(emptyLine);
 	const [notice, setNotice] = createSignal<string | undefined>();
 	const [showDebug, setShowDebug] = createSignal(false);
-	const [panels, setPanels] = createSignal<Panels>(ALL_SHOWN);
+
+	const [panels, setPanels] = createSignal<Panels>({
+		...ALL_SHOWN,
+		guide: view.guide !== undefined,
+	});
+
+	const [guideTab, setGuideTab] = createSignal<GuideTab>("tour");
+
+	const [guideMarks, setGuideMarks] =
+		createSignal<GuideMarks>(EMPTY_GUIDE_MARKS);
 
 	const [pin, setPin] = createSignal<
 		{ readonly square: Focus } | { readonly token: string }
@@ -337,8 +358,9 @@ export const App = (props: { view: TableView }) => {
 	let pane: ScrollBoxRenderable | undefined;
 	let debug: ScrollBoxRenderable | undefined;
 	let prepBox: ScrollBoxRenderable | undefined;
+	let guideBox: ScrollBoxRenderable | undefined;
 	let stageBox: ScrollBoxRenderable | undefined;
-	const keys = panelKeys(view.prep !== undefined);
+	const keys = panelKeys(view.prep !== undefined, view.guide !== undefined);
 
 	const mode = () => modeFor(view.me, view.myName());
 	const multiline = () => notice()?.includes("\n") ?? false;
@@ -557,12 +579,13 @@ export const App = (props: { view: TableView }) => {
 
 	const completer = (text: string) => {
 		const host = view.complete(text);
+		const guided = view.guide !== undefined;
 
-		if (view.map === undefined) {
+		if (view.map === undefined && !guided) {
 			return host;
 		}
 
-		const own = tableCompletions(text).filter((c) => !host.includes(c));
+		const own = tableCompletions(text, guided).filter((c) => !host.includes(c));
 
 		return own.length === 0 ? host : [...host, ...own].toSorted();
 	};
@@ -587,6 +610,16 @@ export const App = (props: { view: TableView }) => {
 				setNotice(PREP_IS_GMS);
 			} else {
 				showPrep();
+			}
+
+			return;
+		}
+
+		if (panel === "guide") {
+			if (view.guide === undefined) {
+				setNotice(NO_GUIDE);
+			} else {
+				showGuide();
 			}
 
 			return;
@@ -618,11 +651,17 @@ export const App = (props: { view: TableView }) => {
 		}
 
 		const shown = !panels().prep || open;
-		setPanels({ ...panels(), prep: shown });
+		setPanels({
+			...panels(),
+			prep: shown,
+			guide: shown ? false : panels().guide,
+		});
 
 		if (!shown) {
 			return;
 		}
+
+		setGuideMarks((m) => (m.prepped ? m : { ...m, prepped: true }));
 
 		const reload = async () => {
 			const problem = await prep.reload();
@@ -639,6 +678,39 @@ export const App = (props: { view: TableView }) => {
 		};
 
 		background(reload());
+	};
+
+	const showGuide = (open = false, tab?: GuideTab) => {
+		if (view.guide === undefined) {
+			setNotice(NO_GUIDE);
+
+			return;
+		}
+
+		if (tab !== undefined) {
+			setGuideTab(tab);
+		}
+
+		const shown = !panels().guide || open;
+		setPanels({
+			...panels(),
+			guide: shown,
+			prep: shown ? false : panels().prep,
+		});
+	};
+
+	const switchBots = (wanted: boolean | "toggle") => {
+		const { guide } = view;
+
+		if (guide === undefined) {
+			setNotice(BOTS_ONLY_IN_TRY);
+
+			return;
+		}
+
+		const next = wanted === "toggle" ? !guide.bots() : wanted;
+		background(guide.setBots(next));
+		setNotice(next ? BOTS_ON : BOTS_OFF);
 	};
 
 	const chooseLook = (next: Look) => {
@@ -681,6 +753,120 @@ export const App = (props: { view: TableView }) => {
 		}
 	};
 
+	const markInspected = () => {
+		setGuideMarks((m) => (m.inspected ? m : { ...m, inspected: true }));
+	};
+
+	const runCodex = async (ref: string | undefined, raw: string) => {
+		markInspected();
+		const stage = view.stage?.();
+
+		const found =
+			ref === undefined || stage === undefined
+				? undefined
+				: codexFind(stage.codex, ref);
+
+		if (stage !== undefined && (ref === undefined || found !== undefined)) {
+			openCodex(found?.key);
+
+			return;
+		}
+
+		await deliver(raw);
+	};
+
+	const showHint = (text: string, hintText: string, again: boolean) => {
+		setNotice(hintText);
+
+		if (!again) {
+			return;
+		}
+
+		hinted = { line: text, hint: hintText };
+		setLine(restoreDraft(line(), text));
+	};
+
+	const dispatch = async (text: string) => {
+		const intent = intentFor(text, mode(), view.me, asked());
+		hinted = undefined;
+		setNotice(undefined);
+
+		switch (intent.kind) {
+			case "quit": {
+				view.leave();
+				break;
+			}
+
+			case "state": {
+				setShowDebug(!showDebug());
+				break;
+			}
+
+			case "view": {
+				changeLayout(intent.layout);
+				break;
+			}
+
+			case "look": {
+				chooseLook(intent.look);
+				break;
+			}
+
+			case "focus": {
+				centre(intent.at);
+				break;
+			}
+
+			case "peek": {
+				if (intent.at === "stage") {
+					markInspected();
+				}
+
+				peekAt(intent.at);
+				break;
+			}
+
+			case "codex": {
+				await runCodex(intent.ref, intent.line);
+				break;
+			}
+
+			case "hint": {
+				showHint(text, intent.text, intent.again);
+				break;
+			}
+
+			case "mouse": {
+				switchMouse(intent.on);
+				break;
+			}
+
+			case "prep": {
+				showPrep(true);
+				break;
+			}
+
+			case "guide": {
+				showGuide(true, intent.tab);
+				break;
+			}
+
+			case "bots": {
+				switchBots(intent.on);
+				break;
+			}
+
+			case "send": {
+				await deliver(intent.line);
+				break;
+			}
+
+			default: {
+				break;
+			}
+		}
+	};
+
 	const send = async () => {
 		const { state, line: text } = submitLine(line());
 		setLine(state);
@@ -689,94 +875,17 @@ export const App = (props: { view: TableView }) => {
 			return;
 		}
 
-		const intent = intentFor(text, mode(), view.me, asked());
-		hinted = undefined;
-		setNotice(undefined);
+		await dispatch(text);
+	};
 
-		if (intent.kind === "quit") {
-			view.leave();
-
+	const sendFromGuide = (text: string) => {
+		if (!mouse()) {
 			return;
 		}
 
-		if (intent.kind === "state") {
-			setShowDebug(!showDebug());
-
-			return;
-		}
-
-		if (intent.kind === "view") {
-			changeLayout(intent.layout);
-
-			return;
-		}
-
-		if (intent.kind === "look") {
-			chooseLook(intent.look);
-
-			return;
-		}
-
-		if (intent.kind === "focus") {
-			centre(intent.at);
-
-			return;
-		}
-
-		if (intent.kind === "peek") {
-			peekAt(intent.at);
-
-			return;
-		}
-
-		if (intent.kind === "codex") {
-			const stage = view.stage?.();
-
-			const found =
-				intent.ref === undefined || stage === undefined
-					? undefined
-					: codexFind(stage.codex, intent.ref);
-
-			if (
-				stage !== undefined &&
-				(intent.ref === undefined || found !== undefined)
-			) {
-				openCodex(found?.key);
-
-				return;
-			}
-
-			await deliver(intent.line);
-
-			return;
-		}
-
-		if (intent.kind === "hint") {
-			setNotice(intent.text);
-
-			if (!intent.again) {
-				return;
-			}
-
-			hinted = { line: text, hint: intent.text };
-			setLine(restoreDraft(line(), text));
-
-			return;
-		}
-
-		if (intent.kind === "mouse") {
-			switchMouse(intent.on);
-
-			return;
-		}
-
-		if (intent.kind === "prep") {
-			showPrep(true);
-
-			return;
-		}
-
-		await deliver(intent.line);
+		setSelection(undefined);
+		edit((s) => remember(s, text));
+		background(dispatch(text));
 	};
 
 	const knocking = () => view.knocks?.() ?? [];
@@ -786,6 +895,10 @@ export const App = (props: { view: TableView }) => {
 	};
 
 	const deliver = async (text: string): Promise<string | undefined> => {
+		if (view.guide !== undefined) {
+			setGuideMarks((m) => markGuideCommand(m, text));
+		}
+
 		const reply = queue.then(async () => await view.submit(text));
 		queue = reply.catch(said);
 
@@ -1018,7 +1131,29 @@ export const App = (props: { view: TableView }) => {
 		panels().prep && !small() ? view.prep?.view() : undefined;
 
 	const prepOpen = () => prepView() !== undefined;
-	const prepColumns = () => (prepOpen() ? prepWidth(size().width) : 0);
+
+	const guideOpen = () =>
+		panels().guide && !small() && view.guide !== undefined && !prepOpen();
+
+	const sideColumns = () => {
+		if (prepOpen()) {
+			return prepWidth(size().width);
+		}
+
+		return guideOpen() ? guideWidth(size().width) : 0;
+	};
+
+	createEffect(() => {
+		const c = view.combat?.();
+
+		if (
+			c?.active === true &&
+			c.next !== undefined &&
+			!guideMarks().firstPicked
+		) {
+			setGuideMarks((m) => ({ ...m, firstPicked: true }));
+		}
+	});
 
 	const campaign = createMemo(() =>
 		campaignShown({
@@ -1051,7 +1186,7 @@ export const App = (props: { view: TableView }) => {
 			: undefined;
 	};
 
-	const stageWidth = () => size().width - prepColumns();
+	const stageWidth = () => size().width - sideColumns();
 
 	const planned = createMemo((): StagePlan | undefined => {
 		const stage = shownStage();
@@ -1308,7 +1443,11 @@ export const App = (props: { view: TableView }) => {
 			return stageBox;
 		}
 
-		return prepOpen() ? prepBox : undefined;
+		if (prepOpen()) {
+			return prepBox;
+		}
+
+		return guideOpen() ? guideBox : undefined;
 	};
 
 	const scroll = (direction: 1 | -1) => {
@@ -1471,10 +1610,11 @@ export const App = (props: { view: TableView }) => {
 		!panels().feed &&
 		!paneOpen() &&
 		!prepOpen() &&
+		!guideOpen() &&
 		!showDebug();
 
 	const available = () =>
-		panelsOf(view.prep !== undefined).filter(
+		panelsOf(view.prep !== undefined, view.guide !== undefined).filter(
 			(p) =>
 				(p !== "map" || view.map?.() !== undefined || campaign()) &&
 				(p !== "reply" || multiline())
@@ -1558,7 +1698,7 @@ export const App = (props: { view: TableView }) => {
 
 					<box
 						flexDirection="row"
-						flexGrow={rowFills() || prepColumns() > 0 ? 1 : 0}
+						flexGrow={rowFills() || sideColumns() > 0 ? 1 : 0}
 						minHeight={0}
 					>
 						<box flexDirection="column" flexGrow={1} minWidth={0}>
@@ -1570,7 +1710,7 @@ export const App = (props: { view: TableView }) => {
 											<MapPane
 												map={map()}
 												height={mapHeight()}
-												width={size().width - prepColumns()}
+												width={size().width - sideColumns()}
 												focus={focus()}
 												hint={picturesShown() ? "/view pictures" : undefined}
 												mark={panelMark("map")}
@@ -1584,7 +1724,7 @@ export const App = (props: { view: TableView }) => {
 										<PictureMap
 											map={map()}
 											height={mapHeight()}
-											width={size().width - prepColumns()}
+											width={size().width - sideColumns()}
 											focus={focus()}
 											mark={panelMark("map")}
 											onSquare={onSquare}
@@ -1716,7 +1856,7 @@ export const App = (props: { view: TableView }) => {
 									view={v()}
 									next={prepUp()}
 									armed={armed()}
-									width={prepColumns()}
+									width={sideColumns()}
 									mark={panelMark("prep")}
 									pictures={picturesShown()}
 									onSend={sendFromPrep}
@@ -1745,6 +1885,40 @@ export const App = (props: { view: TableView }) => {
 									}}
 									ref={(el) => {
 										prepBox = el;
+									}}
+								/>
+							)}
+						</Show>
+						<Show when={guideOpen() ? view.guide : undefined}>
+							{(guide: Accessor<GuideSource>) => (
+								<Guide
+									combat={view.combat?.()}
+									marks={guideMarks()}
+									bots={guide().bots()}
+									tab={guideTab()}
+									width={sideColumns()}
+									mark={panelMark("guide")}
+									onTab={(tab) => {
+										if (mouse()) {
+											setGuideTab(tab);
+										}
+									}}
+									onToggleBots={() => {
+										if (mouse()) {
+											switchBots("toggle");
+										}
+									}}
+									onSend={sendFromGuide}
+									onFill={(text) => {
+										if (mouse()) {
+											edit((s) => fillLine(s, text));
+										}
+									}}
+									onTitle={() => {
+										toggle("guide");
+									}}
+									ref={(el) => {
+										guideBox = el;
 									}}
 								/>
 							)}
@@ -1814,7 +1988,7 @@ export const App = (props: { view: TableView }) => {
 					)}
 				</Show>
 
-				<Show when={!rowFills() && prepColumns() === 0}>
+				<Show when={!rowFills() && sideColumns() === 0}>
 					<box flexGrow={1} minHeight={0} />
 				</Show>
 

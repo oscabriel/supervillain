@@ -572,6 +572,7 @@ export { pick } from "./rules/drawSteel/state.ts";
 
 export {
 	type Ability,
+	type AutoHeroOptions,
 	type Characteristic,
 	type Characteristics,
 	checkHeroSheet,
@@ -586,6 +587,7 @@ export {
 	CONDITIONS,
 	type Creature,
 	type DamageModifier,
+	decideAutoHeroStep,
 	decodeHeroSheet,
 	decodeStatBlock,
 	type DrawSteelState,

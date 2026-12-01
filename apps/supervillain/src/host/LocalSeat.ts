@@ -3,6 +3,7 @@ import type { CliRendererErrorEvent } from "@opentui/core";
 import { GM } from "@supervillain/domain";
 import { Effect, FiberSet, Function, Latch } from "effect";
 
+import type { AutoHeroesControl } from "./AutoHeroes.ts";
 import { mountTable, openSeat } from "./Seat.ts";
 import type { TableServices } from "./services.ts";
 import type { View } from "./View.ts";
@@ -13,6 +14,7 @@ export interface LocalSeatOptions {
 	readonly joinHint?: string;
 	readonly joinNote?: View<string>;
 	readonly alert?: View<string | undefined>;
+	readonly guide?: AutoHeroesControl;
 }
 
 export const localSeat = (

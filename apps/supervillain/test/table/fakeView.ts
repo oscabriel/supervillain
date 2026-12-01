@@ -35,6 +35,7 @@ export interface FakeViewOptions {
 	readonly actions?: (id: string) => ReadonlyArray<TokenAction> | undefined;
 	readonly prep?: PrepView | null;
 	readonly prepProblem?: string;
+	readonly guide?: boolean;
 	readonly knocks?: ReadonlyArray<KnockShown>;
 	readonly stage?: StageView | null;
 	readonly party?: ReadonlyArray<PartyMember>;
@@ -93,6 +94,8 @@ export const fakeView = (options: FakeViewOptions = {}) => {
 
 	const [sync, setSync] = createSignal<PrepItem | undefined>(options.sync);
 
+	const [bots, setBots] = createSignal<boolean>(options.guide ?? false);
+
 	let reloads = 0;
 	const submitted: Array<string> = [];
 	const completed: Array<string> = [];
@@ -144,6 +147,15 @@ export const fakeView = (options: FakeViewOptions = {}) => {
 				},
 			},
 		})),
+		...when(options.guide !== undefined, () => ({
+			guide: {
+				bots,
+				setBots: async (on: boolean) => {
+					setBots(on);
+					await Promise.resolve();
+				},
+			},
+		})),
 	};
 
 	return {
@@ -164,6 +176,8 @@ export const fakeView = (options: FakeViewOptions = {}) => {
 		setProblems,
 		setPrepStage,
 		setSync,
+		bots,
+		setBots,
 		reloads: () => reloads,
 	};
 };
