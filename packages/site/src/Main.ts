@@ -1,7 +1,7 @@
-import { Command, Router, Subscription } from "@effect/ui";
-import type { View } from "@effect/ui";
-import { Html, HtmlCommand } from "@effect/ui/html";
 import { Data, Effect, Function, Match, Schema, Stream } from "effect";
+import { Command, Router, Subscription } from "effect/ui";
+import type { View } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 
 import { acknowledgmentsView } from "./Acknowledgments.ts";
 import { advanceAutoplay, delayOfStep } from "./Autoplay.ts";

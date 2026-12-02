@@ -1,6 +1,6 @@
-import type { View } from "@effect/ui";
-import { Html, HtmlServer } from "@effect/ui/html";
 import { Effect } from "effect";
+import type { View } from "effect/ui";
+import { Html, HtmlServer } from "effect/ui/html";
 
 import { Message, Model } from "../src/Model.ts";
 import { AppRoute } from "../src/Route.ts";

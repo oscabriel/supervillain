@@ -1,5 +1,5 @@
-import { Mount } from "@effect/ui";
 import { Effect, Stream } from "effect";
+import { Mount } from "effect/ui";
 
 const FONT = '400 12.5px "Geist Mono", ui-monospace, SFMono-Regular, monospace';
 

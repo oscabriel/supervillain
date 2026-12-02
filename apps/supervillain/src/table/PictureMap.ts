@@ -1,7 +1,7 @@
-import type { Renderer } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
 import type { BoxRenderable } from "@opentui/core";
 import { columnLabel } from "@supervillain/domain";
+import type { Renderer } from "effect/ui";
 
 import { MountMapPicture } from "./imageMount.ts";
 import { MAP_FRAME } from "./map.ts";

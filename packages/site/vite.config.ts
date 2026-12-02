@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import { plugin as htmlServer } from "@effect/ui/html/HtmlServerVite";
-import { markdown } from "@effect/ui/html/MarkdownVite";
+import { plugin as htmlServer } from "effect/ui/html/HtmlServerVite";
+import { markdown } from "effect/ui/html/MarkdownVite";
 import type { Plugin, ServerOptions } from "vite";
 import { defineConfig, loadEnv } from "vite";
 

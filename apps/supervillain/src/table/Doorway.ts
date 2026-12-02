@@ -1,6 +1,6 @@
-import { Subscription, UiSchema } from "@effect/ui";
 import { OpenTui } from "@effect/ui-opentui";
 import { Schema, Stream } from "effect";
+import { Subscription, UiSchema } from "effect/ui";
 
 import { App } from "./App.ts";
 import { Knock } from "./Knock.ts";

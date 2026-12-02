@@ -1,5 +1,5 @@
-import { UiSchema } from "@effect/ui";
 import { Result, Schema, Struct } from "effect";
+import { UiSchema } from "effect/ui";
 
 import {
 	apart,

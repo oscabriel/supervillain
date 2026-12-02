@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { MarkdownParser } from "@effect/ui/html";
 import { Option } from "effect";
+import { MarkdownParser } from "effect/ui/html";
 
 import { Frontmatter } from "../src/Frontmatter.ts";
 import { slugOf } from "../src/Pages.ts";

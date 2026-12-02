@@ -1,6 +1,6 @@
-import type { View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 import type { RulesetName } from "@supervillain/domain";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 
 import { Message } from "./Model.ts";
 import type { Model } from "./Model.ts";

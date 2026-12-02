@@ -1,4 +1,3 @@
-import { Command, Component, Renderer, Subscription } from "@effect/ui";
 import { CliRenderEvents, ScrollBoxRenderable } from "@opentui/core";
 import type { CliRenderer, KeyEvent } from "@opentui/core";
 import {
@@ -10,6 +9,7 @@ import {
 	Predicate,
 	Schema,
 } from "effect";
+import { Command, Component, Renderer, Subscription } from "effect/ui";
 
 import type { KeyLike } from "./input.ts";
 import { cellPixels } from "./picture.ts";

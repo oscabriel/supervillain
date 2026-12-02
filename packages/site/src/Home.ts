@@ -1,6 +1,6 @@
-import type { View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 import { Function } from "effect";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 
 import { HeroWaves } from "./HeroWaves.ts";
 import { Message } from "./Model.ts";

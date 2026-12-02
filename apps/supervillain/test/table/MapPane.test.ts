@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Renderer, Subscription, UiSchema } from "@effect/ui";
 import { OpenTui } from "@effect/ui-opentui";
 import { RGBA, TextAttributes } from "@opentui/core";
 import { charsOf, columnLabel } from "@supervillain/domain";
 import { Effect, Schema, Stream, SubscriptionRef } from "effect";
+import { Renderer, Subscription, UiSchema } from "effect/ui";
 
 import { MapViewSchema } from "../../src/table/imageMount.ts";
 import { focusOf, mapLayout, tokenAt } from "../../src/table/map.ts";

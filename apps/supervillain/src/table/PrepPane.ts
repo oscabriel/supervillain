@@ -1,7 +1,7 @@
-import type { Renderer } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
 import type { BoxRenderable, ScrollBoxRenderable } from "@opentui/core";
 import { charsOf } from "@supervillain/domain";
+import type { Renderer } from "effect/ui";
 
 import { DINGS_ATLAS } from "./atlas/dings.ts";
 import { MountFigurePicture } from "./imageMount.ts";

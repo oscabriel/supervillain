@@ -1,5 +1,5 @@
-import type { View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
 
 import { DOCS, docHref } from "./Content.ts";
 import type { Message, Model } from "./Model.ts";

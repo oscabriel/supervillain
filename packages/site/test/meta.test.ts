@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 
-import { Router } from "@effect/ui";
-import { Html, HtmlServer } from "@effect/ui/html";
 import { Effect, Schema } from "effect";
+import { Router } from "effect/ui";
+import { Html, HtmlServer } from "effect/ui/html";
 
 import { SiteApp } from "../src/Main.ts";
 import {

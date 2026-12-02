@@ -1,4 +1,3 @@
-import { Command, Component, Subscription, UiSchema } from "@effect/ui";
 import {
 	OpenTui,
 	OpenTuiCommand,
@@ -13,6 +12,7 @@ import {
 	Schema,
 	Stream,
 } from "effect";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 
 import {
 	available,

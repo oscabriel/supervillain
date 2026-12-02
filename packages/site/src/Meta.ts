@@ -1,6 +1,6 @@
-import { Head } from "@effect/ui";
-import { HtmlHead } from "@effect/ui/html";
 import { Option, Schema } from "effect";
+import { Head } from "effect/ui";
+import { HtmlHead } from "effect/ui/html";
 
 import {
 	acknowledgmentsRouter,

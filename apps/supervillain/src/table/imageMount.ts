@@ -1,7 +1,7 @@
-import { Component, Mount } from "@effect/ui";
 import { ImageRenderable, NativeImage } from "@opentui/core";
 import type { BoxRenderable } from "@opentui/core";
 import { Effect, Predicate, Schema, Stream } from "effect";
+import { Component, Mount } from "effect/ui";
 
 import { DINGS_ATLAS } from "./atlas/dings.ts";
 import { Canvas, figureOf, paintPicture, SIDES, SQUARE } from "./picture.ts";

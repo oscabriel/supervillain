@@ -1,6 +1,6 @@
-import type { Renderer } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
 import type { BoxRenderable } from "@opentui/core";
+import type { Renderer } from "effect/ui";
 
 import { boxClickAt } from "./mouse.ts";
 import { marked } from "./panels.ts";

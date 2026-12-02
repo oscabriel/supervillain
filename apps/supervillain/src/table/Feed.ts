@@ -1,6 +1,6 @@
-import type { Renderer } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
 import type { BoxRenderable, ScrollBoxRenderable } from "@opentui/core";
+import type { Renderer } from "effect/ui";
 
 import { boxClickAt, wheel } from "./mouse.ts";
 import type { BoxClick } from "./mouse.ts";

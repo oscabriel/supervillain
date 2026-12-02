@@ -1,4 +1,3 @@
-import { Renderer } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
 import { OpenTuiHost } from "@effect/ui-opentui";
 import type { RootRenderable } from "@opentui/core";
@@ -8,6 +7,7 @@ import type {
 	TestRendererSetup,
 } from "@opentui/core/testing";
 import { Effect, Exit, Layer, Scope } from "effect";
+import { Renderer } from "effect/ui";
 
 import { App } from "../../src/table/App.ts";
 import { Doorway } from "../../src/table/Doorway.ts";

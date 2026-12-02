@@ -1,4 +1,3 @@
-import { Renderer } from "@effect/ui";
 import { OpenTuiHost } from "@effect/ui-opentui";
 import type { CliRenderer } from "@opentui/core";
 import {
@@ -49,6 +48,7 @@ import {
 	Stream,
 	SubscriptionRef,
 } from "effect";
+import { Renderer } from "effect/ui";
 
 import {
 	CampaignContent,

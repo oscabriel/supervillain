@@ -1,6 +1,6 @@
-import { Command, Component, Subscription, UiSchema } from "@effect/ui";
 import { OpenTui, OpenTuiSubscription } from "@effect/ui-opentui";
 import { Effect, Predicate, Schema, Stream } from "effect";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 
 import {
 	backspace,

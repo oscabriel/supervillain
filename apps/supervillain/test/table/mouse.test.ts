@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Command, Component, Renderer, UiSchema } from "@effect/ui";
 import { OpenTui, OpenTuiCommand } from "@effect/ui-opentui";
 import {
 	actionLine,
@@ -12,6 +11,7 @@ import {
 } from "@supervillain/domain";
 import type { TokenAction } from "@supervillain/domain";
 import { Effect, Option, Predicate, Schema } from "effect";
+import { Command, Component, Renderer, UiSchema } from "effect/ui";
 
 import { bandLayout, whoAt } from "../../src/table/band.ts";
 import { emptyLine, insertWord, remember } from "../../src/table/input.ts";

@@ -17,7 +17,7 @@ const TABLE = [
 	"**",
 	"!@opentui/core",
 	"!@opentui/core/**",
-	"!@effect/ui",
+	"!effect/ui",
 	"!@effect/ui-opentui",
 	"!effect",
 	"!node:zlib",
@@ -155,7 +155,7 @@ export default defineConfig({
 				"packages/site/vite.config.ts",
 			],
 			rules: {
-				"effecttsgo/experimental-api-usage": "off",
+				"effecttsgo/unstable-api-usage": "off",
 			},
 		},
 		{
@@ -166,6 +166,7 @@ export default defineConfig({
 			],
 			rules: {
 				"effecttsgo/experimental-api-usage": "off",
+				"effecttsgo/unstable-api-usage": "off",
 			},
 		},
 		{

@@ -1,7 +1,7 @@
-import type { View } from "@effect/ui";
-import { Markdown } from "@effect/ui/html";
-import type { Html } from "@effect/ui/html";
 import { Option, Predicate } from "effect";
+import type { View } from "effect/ui";
+import { Markdown } from "effect/ui/html";
+import type { Html } from "effect/ui/html";
 
 import { Message } from "./Model.ts";
 

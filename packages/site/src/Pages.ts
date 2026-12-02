@@ -1,5 +1,5 @@
-import { Markdown } from "@effect/ui/html";
 import { Schema } from "effect";
+import { Markdown } from "effect/ui/html";
 
 import { Frontmatter } from "./Frontmatter.ts";
 

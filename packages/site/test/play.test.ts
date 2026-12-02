@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Router } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
-import { Locator, TestHost } from "@effect/ui/testing";
 import { Effect, Function, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { Router } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 
 import { SiteApp } from "../src/Main.ts";
 import { AppRoute } from "../src/Route.ts";

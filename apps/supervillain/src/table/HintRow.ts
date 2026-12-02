@@ -1,5 +1,5 @@
-import type { View } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
+import type { View } from "effect/ui";
 
 import type { Completion } from "./input.ts";
 import { isLeftButton } from "./mouse.ts";

@@ -1,7 +1,7 @@
-import type { Renderer } from "@effect/ui";
 import type { OpenTui } from "@effect/ui-opentui";
 import type { BoxRenderable } from "@opentui/core";
 import { listIfDefined } from "@supervillain/domain";
+import type { Renderer } from "effect/ui";
 
 import { MAP_FRAME, mapLayout, squareAt } from "./map.ts";
 import type { Focus, MapLayout, MapSegment, MapTone } from "./map.ts";

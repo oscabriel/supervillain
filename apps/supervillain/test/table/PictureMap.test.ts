@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { Renderer, UiSchema } from "@effect/ui";
 import { OpenTui } from "@effect/ui-opentui";
 import type { CliRenderer } from "@opentui/core";
 import { Schema } from "effect";
+import { Renderer, UiSchema } from "effect/ui";
 
 import type { CellPixels } from "../../src/table/picture.ts";
 import { PictureMap } from "../../src/table/PictureMap.ts";

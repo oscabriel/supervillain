@@ -1,5 +1,5 @@
-import { UiSchema } from "@effect/ui";
 import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
 
 import { ALL_RULESETS } from "./ProtocolTypes.ts";
 import { AppRoute } from "./Route.ts";

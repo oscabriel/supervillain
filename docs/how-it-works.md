@@ -9,7 +9,7 @@ packages/
   domain/          Pure rules, commands, events, intake, projections (@alchemy.run/domain + effect only)
   platform-jsonl/  Domain.Platform over atomic append-only events.jsonl (generic, no domain imports)
   ssh/             Custom ssh2 server & client, post-quantum ML-KEM hybrid KEX, stranger rate/memory bounds
-  site/            @effect/ui public landing page, docs & acknowledgments (own Cloudflare stack)
+  site/            effect/ui public landing page, docs & acknowledgments (own Cloudflare stack)
 apps/
   supervillain/    Single compiled Bun binary: host/, content/, relay/, table/, main.ts
 scripts/           Cross-platform `bun build --compile` release builder, tmux TTY smoke harness, and forced-command VPS relay deployer
@@ -18,7 +18,7 @@ tools/             Oxlint plugins: vendored anti-slop + supervillain/no-comments
 
 Import boundaries are enforced at lint time in `oxlint.config.ts`:
 - `packages/domain/src/**` may import **only** `effect`, `effect/rpc`, `@alchemy.run/domain`, and relative paths inside `packages/domain/src/`.
-- `apps/supervillain/src/table/**` may import **only** `@opentui/core`, `@effect/ui`, `@effect/ui-opentui`, `effect`, `node:zlib`, `@supervillain/domain` projections/types, and relative table files — never `@alchemy.run/domain`, `@supervillain/platform-jsonl`, or `host/`.
+- `apps/supervillain/src/table/**` may import **only** `@opentui/core`, `effect/ui`, `@effect/ui-opentui`, `effect`, `node:zlib`, `@supervillain/domain` projections/types, and relative table files — never `@alchemy.run/domain`, `@supervillain/platform-jsonl`, or `host/`.
 
 ## The Domain and the Log
 
@@ -54,9 +54,9 @@ While a hosted table is open, `ContentWatch` watches the campaign folder (`FileS
 
 ## Host Edge and Terminal UI
 
-- **`apps/supervillain/src/host/`** runs the Effect 4.1 runtime edge: `TableRoom` wraps `Table` + `JsonlPlatform` + `SecureRandom` + per-player rate limiting and keeps a `SubscriptionRef<TableState>` updated uninterruptibly with each send; `Seat` batches changes (~16 ms) and projects a pure `TableView` through `kept` (structural identity retention); `LocalSeat` renders the GM's terminal while sending logs to `host.log`; `TableServer` serves SSH shells and exec, seating members and sending everyone else to the door (`Knocks` holds knocks and invites in memory, ADR 0016); `RelayLink` dials out to a relay as `<handle>/<table>`, presenting the GM's `gm_key` (`GmKey`), with `Schedule` backoff and synchronous pre-admit key pinning; `AutoFoes` optionally drives `set-world` foe turns with ordinary GM commands.
+- **`apps/supervillain/src/host/`** runs the Effect 4.2 runtime edge: `TableRoom` wraps `Table` + `JsonlPlatform` + `SecureRandom` + per-player rate limiting and keeps a `SubscriptionRef<TableState>` updated uninterruptibly with each send; `Seat` batches changes (~16 ms) and projects a pure `TableView` through `kept` (structural identity retention); `LocalSeat` renders the GM's terminal while sending logs to `host.log`; `TableServer` serves SSH shells and exec, seating members and sending everyone else to the door (`Knocks` holds knocks and invites in memory, ADR 0016); `RelayLink` dials out to a relay as `<handle>/<table>`, presenting the GM's `gm_key` (`GmKey`), with `Schedule` backoff and synchronous pre-admit key pinning; `AutoFoes` optionally drives `set-world` foe turns with ordinary GM commands.
 - **`apps/supervillain/src/mcp/`** seats AI agents (ADR 0020) on Effect's `effect/ai/McpServer`, one fresh `McpServer.layerStdio` per session over its byte stream (`duplexStdio`). `session.ts` refuses guests and non-members, enters `Presence`, and closes the session when its actor stops being a member; `tools.ts` registers `cmd_<type>` for every command in `commandsFor(ruleset)` (GM-only ones for the GM only) with JSON Schemas from the command classes minus their host-fact keys, plus `send_line`, `get_table_state`, `wait_for_change`, `help` and the GM's batch, content, knock and invite tools; `resources.ts` serves `supervillain://` help, state, sheets and codex cards to everyone and campaign files and schemas to the GM; `view.ts` builds the player-safe state and the GM's fuller one. `McpSocket` (`socket.ts`) listens on the campaign's `mcp.sock` for the GM's local agents (`supervillain mcp`, `bridge.ts`); `TableServer` serves the `mcp-1@supervillain.sh` subsystem, as the GM for a key in `gm_keys` (`gmKeys.ts`) and as the key's own actor otherwise. Every command an agent sends goes through `sendCommand` in `host/line.ts`: `commandFromInput`, `intake`, the room's rate limit and `Table.send`, exactly as a typed line.
-- **`apps/supervillain/src/table/`** is an `@effect/ui` + `@effect/ui-opentui` (OpenTUI 0.9.9) app rendering `TableView`. Clicks on map tokens, band rows, or the GM prep panel never mutate state directly — they dispatch the exact slash-command line typing would send through `view.submit`.
+- **`apps/supervillain/src/table/`** is an `effect/ui` + `@effect/ui-opentui` (OpenTUI 0.9.9) app rendering `TableView`. Clicks on map tokens, band rows, or the GM prep panel never mutate state directly — they dispatch the exact slash-command line typing would send through `view.submit`.
 
 ## SSH and the Relay
 
@@ -83,4 +83,4 @@ Workflows in `.github/workflows/`:
 
 ## Public Site (`packages/site`)
 
-An `@effect/ui` app (with built-in Markdown compilation via `@effect/ui/html/MarkdownVite` and prerendering via `@effect/ui/html/HtmlServerVite`) deployed independently to Cloudflare via `packages/site/alchemy.run.ts` (`Cloudflare.Website.StaticSite` + `Cloudflare.state()`, reading `SUPERVILLAIN_SITE_DOMAIN` from root `.env` locally or GitHub Actions variables in `site-deploy.yml`). Its front page includes a self-contained client-side Draw Steel encounter demo built on the same event-log mental model as the real table.
+An `effect/ui` app (with built-in Markdown compilation via `effect/ui/html/MarkdownVite` and prerendering via `effect/ui/html/HtmlServerVite`) deployed independently to Cloudflare via `packages/site/alchemy.run.ts` (`Cloudflare.Website.StaticSite` + `Cloudflare.state()`, reading `SUPERVILLAIN_SITE_DOMAIN` from root `.env` locally or GitHub Actions variables in `site-deploy.yml`). Its front page includes a self-contained client-side Draw Steel encounter demo built on the same event-log mental model as the real table.

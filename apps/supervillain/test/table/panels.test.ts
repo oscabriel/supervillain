@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Renderer } from "@effect/ui";
 import { OpenTui } from "@effect/ui-opentui";
 import { bandOf, GM, mapOf } from "@supervillain/domain";
 import { Schema } from "effect";
+import { Renderer } from "effect/ui";
 
 import { MapPane } from "../../src/table/MapPane.ts";
 import {

@@ -10,8 +10,8 @@
 		"types": [
 			"bun",
 			"vite/client",
-			"@effect/ui/html/MarkdownContent",
-			"@effect/ui/html/HtmlServerViteDocument"
+			"effect/ui/html/MarkdownContent",
+			"effect/ui/html/HtmlServerViteDocument"
 		]
 	},
 	"include": ["src", "test", "vite.config.ts", "alchemy.run.ts"],

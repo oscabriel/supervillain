@@ -10,7 +10,6 @@
 	"dependencies": {
 		"@alchemy.run/domain": "catalog:",
 		"@effect/platform-bun": "catalog:",
-		"@effect/ui": "catalog:",
 		"@effect/ui-opentui": "catalog:",
 		"@opentui/core": "catalog:",
 		"@supervillain/domain": "workspace:*",

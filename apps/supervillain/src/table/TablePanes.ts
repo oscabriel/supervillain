@@ -1,6 +1,6 @@
-import { UiSchema } from "@effect/ui";
 import { OpenTui, OpenTuiCommand } from "@effect/ui-opentui";
 import { Option, Predicate, Schema } from "effect";
+import { UiSchema } from "effect/ui";
 
 import { Band, bandClickAt } from "./BandPane.ts";
 import type { BandData } from "./BandPane.ts";

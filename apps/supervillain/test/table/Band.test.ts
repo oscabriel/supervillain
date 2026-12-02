@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Renderer } from "@effect/ui";
 import { OpenTui } from "@effect/ui-opentui";
 import { TextAttributes } from "@opentui/core";
 import { Predicate, Schema } from "effect";
+import { Renderer } from "effect/ui";
 
 import { Band } from "../../src/table/BandPane.ts";
 import type { BandData } from "../../src/table/BandPane.ts";

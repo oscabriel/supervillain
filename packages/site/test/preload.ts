@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-import { Markdown, MarkdownParser } from "@effect/ui/html";
 import { Option } from "effect";
+import { Markdown, MarkdownParser } from "effect/ui/html";
 
 import { Frontmatter } from "../src/Frontmatter.ts";
 import type { Written } from "../src/Pages.ts";
