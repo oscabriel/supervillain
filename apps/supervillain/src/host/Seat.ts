@@ -1,5 +1,6 @@
+import { Renderer } from "@effect/ui";
+import { OpenTuiHost } from "@effect/ui-opentui";
 import type { CliRenderer } from "@opentui/core";
-import { render } from "@opentui/solid";
 import {
 	ActorId,
 	actionsOf,
@@ -9,6 +10,7 @@ import {
 	feedLines,
 	fightLinesOf,
 	GM,
+	ifDefined,
 	isMember,
 	isRefused,
 	mapOf,
@@ -25,37 +27,28 @@ import {
 import type {
 	PrepCatalog,
 	PrepItem,
-	PrepSection,
 	Prose,
+	RulesetName,
 	TableState,
 } from "@supervillain/domain";
 import type { Line } from "@supervillain/platform-jsonl";
 import {
-	Array as Arr,
 	Cause,
 	Deferred,
 	Effect,
 	Exit,
 	Fiber,
 	FiberSet,
+	Layer,
 	Option,
 	Ref,
 	Result,
 	Schema,
 	Scope,
+	Semaphore,
 	Stream,
+	SubscriptionRef,
 } from "effect";
-import type { Types } from "effect";
-import {
-	catchError,
-	createComponent,
-	createEffect,
-	createMemo,
-	createRoot,
-	createSignal,
-	on,
-} from "solid-js";
-import type { Accessor } from "solid-js";
 
 import {
 	CampaignContent,
@@ -65,15 +58,16 @@ import {
 	proseOf,
 } from "../content/index.ts";
 import type { ContentIndex } from "../content/index.ts";
-import { App } from "../table/App.tsx";
-import { Doorway } from "../table/Doorway.tsx";
+import { App } from "../table/App.ts";
+import { Doorway } from "../table/Doorway.ts";
 import { kept } from "../table/keep.ts";
+import { TableTerminal } from "../table/terminal.ts";
 import type {
 	KnockShown,
 	KnockStatus,
 	KnockView,
-	PrepSource,
 	Present,
+	TableSnapshot,
 	TableView,
 } from "../table/view.ts";
 import type { AutoHeroesControl } from "./AutoHeroes.ts";
@@ -105,31 +99,37 @@ export interface SeatOptions {
 	readonly guide?: AutoHeroesControl;
 }
 
-const follow = <A>(
-	view: View<A>
-): Effect.Effect<Accessor<A>, never, Scope.Scope> =>
-	Effect.gen(function* () {
-		const [get, set] = createSignal<A>(yield* view.get, { equals: false });
-		yield* view.changes.pipe(
-			Stream.groupedWithin(1024, BATCH),
-			Stream.runForEach((batch) =>
-				Effect.sync(() => {
-					const last = Arr.last(batch);
+interface Inputs {
+	readonly state: TableState;
+	readonly here: ReadonlyArray<string>;
+	readonly pending: ReadonlyArray<Knock>;
+	readonly recent: ReadonlyArray<Line>;
+	readonly index: ContentIndex | undefined;
+	readonly problems: ReadonlyArray<string>;
+	readonly stale: ReadonlyArray<string>;
+	readonly held: ReadonlyArray<string>;
+	readonly joinNote: string | undefined;
+	readonly alert: string | undefined;
+	readonly bots: boolean;
+	readonly catalog: PrepCatalog | undefined;
+}
 
-					if (Option.isSome(last)) {
-						set(() => last.value);
-					}
-				}).pipe(
-					Effect.catchCause((cause) =>
-						Effect.logError("a seat couldn't draw a change", cause)
-					)
-				)
-			),
-			Effect.forkScoped
-		);
+type Change = (inputs: Inputs) => Inputs;
 
-		return get;
-	});
+const NOTHING: View<undefined> = {
+	get: Effect.undefined,
+	changes: Stream.empty,
+};
+
+const NONE: View<ReadonlyArray<never>> = {
+	get: Effect.succeed([]),
+	changes: Stream.empty,
+};
+
+const NO_BOTS: View<boolean> = {
+	get: Effect.succeed(false),
+	changes: Stream.empty,
+};
 
 const notesProse = (text: string): Prose => {
 	const prose = proseOf(text);
@@ -138,14 +138,221 @@ const notesProse = (text: string): Prose => {
 	return first?.kind === "heading" && isGmHeading(first.text) ? rest : prose;
 };
 
+const notesOf = (index: ContentIndex | undefined): ReadonlyMap<string, Prose> =>
+	index === undefined
+		? new Map()
+		: new Map(
+				keyedDocs(index).flatMap((k) => {
+					const text = gmNotesFor(index, k.key);
+
+					return text === undefined ? [] : [[k.key, notesProse(text)] as const];
+				})
+			);
+
 const replyText = (reply: Reply): string | undefined =>
 	reply.kind === "message" || reply.kind === "refusal" ? reply.text : undefined;
+
+const shownKnock = (knock: Knock): KnockShown => ({
+	actor: knock.actor,
+	name: knock.name,
+	short: shortFingerprint(knock.fingerprint),
+});
+
+const mapIdOf = (
+	state: TableState,
+	ruleset: RulesetName
+): string | undefined => {
+	if (ruleset === "set-world") {
+		return state.sw.map?.id;
+	}
+
+	if (ruleset === "pf2e") {
+		return state.pf.map?.id;
+	}
+
+	if (ruleset === "freeform") {
+		return state.ff.map?.id;
+	}
+
+	return state.ds.map?.id;
+};
+
+const syncOf = (
+	inputs: Inputs,
+	actor: string,
+	ruleset: RulesetName
+): PrepItem | undefined => {
+	const { state, held, stale } = inputs;
+	const { cards } = state.stage;
+	const shown = held.filter((key) => cards[key] !== undefined);
+
+	const lines = [
+		...resyncLinesOf(state, stale, ruleset),
+		...shown.map((key) => `/sync ${key}`),
+	];
+
+	const [first] = lines;
+
+	if (first === undefined) {
+		return undefined;
+	}
+
+	const members = partyOf(state, actor, ruleset);
+
+	const named = [
+		...stale.map((id) => members.find((m) => m.id === id)?.name ?? id),
+		...shown.map((key) => cards[key]?.card.title ?? key),
+	];
+
+	return {
+		kind: "send",
+		label: `Sync ${named.join(", ")}`,
+		line: first,
+		lines,
+	};
+};
+
+const catalogMoved = (
+	was: Inputs,
+	now: Inputs,
+	ruleset: RulesetName
+): boolean => {
+	if (now.catalog === undefined) {
+		return false;
+	}
+
+	const id = mapIdOf(now.state, ruleset);
+	const { maps } = now.catalog;
+
+	const mapMissing =
+		id !== mapIdOf(was.state, ruleset) &&
+		id !== undefined &&
+		!maps.some((m) => m.id === id);
+
+	return mapMissing || now.index !== was.index;
+};
+
+interface Projected {
+	readonly snapshot: TableSnapshot;
+	readonly failures: ReadonlyArray<unknown>;
+}
+
+const projectSnapshot = (
+	inputs: Inputs,
+	actor: string,
+	ruleset: RulesetName,
+	was: TableSnapshot | undefined
+): Projected => {
+	const failures: Array<unknown> = [];
+
+	const project = <A>(
+		compute: () => A,
+		previous: A | undefined,
+		fallback: A
+	): A => {
+		try {
+			return kept(previous, compute());
+		} catch (error) {
+			failures.push(error);
+
+			return previous ?? fallback;
+		}
+	};
+
+	const { state, catalog } = inputs;
+	const gm = actor === GM;
+
+	const snapshot: TableSnapshot = {
+		feed: project(
+			() => feedLines(state, tableLabel(state, ruleset)),
+			was?.feed,
+			[]
+		),
+		present: project(
+			(): ReadonlyArray<Present> => {
+				const label = tableLabel(state, ruleset);
+
+				return inputs.here.map((a) => ({
+					actor: a,
+					label: label(a),
+					gm: a === GM,
+				}));
+			},
+			was?.present,
+			[]
+		),
+		myName: project(() => nameOf(state, actor), was?.myName, undefined),
+		joinNote: inputs.joinNote,
+		alert: inputs.alert,
+		combat: project(
+			() => bandOf(state, actor, ruleset),
+			was?.combat,
+			undefined
+		),
+		map: project(() => mapOf(state, actor, ruleset), was?.map, undefined),
+		stage: project(() => stageOf(state, actor, ruleset), was?.stage, undefined),
+		party: project(() => partyOf(state, actor, ruleset), was?.party, []),
+		prep: project(
+			() =>
+				gm && catalog !== undefined
+					? prepOf(state, catalog, ruleset)
+					: undefined,
+			was?.prep,
+			undefined
+		),
+		prepStage: project(
+			() =>
+				gm && catalog !== undefined
+					? prepStage(state.stage, catalog, (encounter) =>
+							fightLinesOf(encounter, ruleset)
+						)
+					: [],
+			was?.prepStage,
+			[]
+		),
+		sync: project(
+			() => (gm ? syncOf(inputs, actor, ruleset) : undefined),
+			was?.sync,
+			undefined
+		),
+		knocks: project(
+			() => (gm ? inputs.pending.map(shownKnock) : []),
+			was?.knocks,
+			[]
+		),
+		contentProblems: gm ? inputs.problems : [],
+		bots: inputs.bots,
+	};
+
+	return { snapshot, failures };
+};
+
+const sameSnapshot = (a: TableSnapshot, b: TableSnapshot): boolean =>
+	a.feed === b.feed &&
+	a.present === b.present &&
+	a.myName === b.myName &&
+	a.joinNote === b.joinNote &&
+	a.alert === b.alert &&
+	a.combat === b.combat &&
+	a.map === b.map &&
+	a.stage === b.stage &&
+	a.party === b.party &&
+	a.prep === b.prep &&
+	a.prepStage === b.prepStage &&
+	a.sync === b.sync &&
+	a.knocks === b.knocks &&
+	a.contentProblems === b.contentProblems &&
+	a.bots === b.bots;
+
+const changesOf = <A>(view: View<A>, change: (value: A) => Change) =>
+	view.changes.pipe(Stream.map(change));
 
 export const openSeat = (
 	options: SeatOptions
 ): Effect.Effect<TableView, never, Scope.Scope | TableServices> =>
 	Effect.gen(function* () {
 		const { actor } = options;
+		const gm = actor === GM;
 		const room = yield* TableRoom;
 		const presence = yield* Presence;
 		const content = yield* CampaignContent;
@@ -154,7 +361,7 @@ export const openSeat = (
 		const watch = yield* ContentWatch;
 		yield* presence.enter(actor, options.leave);
 
-		if (actor !== GM) {
+		if (!gm) {
 			yield* room.changes.pipe(
 				Stream.filter((now) => !isMember(now, actor)),
 				Stream.take(1),
@@ -168,14 +375,6 @@ export const openSeat = (
 			);
 		}
 
-		const state = yield* follow({ get: room.state, changes: room.changes });
-
-		const pending = yield* follow<ReadonlyArray<Knock>>(
-			actor === GM
-				? knocks.pending
-				: { get: Effect.succeed([]), changes: Stream.empty }
-		);
-
 		const latest = room.recent(RECENT).pipe(
 			Effect.tapError((failure) =>
 				Effect.logError(`seat ${actor}: couldn't read recent log`, failure)
@@ -183,81 +382,102 @@ export const openSeat = (
 			Effect.orElseSucceed((): ReadonlyArray<Line> => [])
 		);
 
-		const recent = yield* follow<ReadonlyArray<Line>>(
-			actor === GM
-				? {
-						get: latest,
-						changes: room.changes.pipe(Stream.mapEffect(() => latest)),
-					}
-				: { get: Effect.succeed([]), changes: Stream.empty }
-		);
+		const pending: View<ReadonlyArray<Knock>> = gm ? knocks.pending : NONE;
 
-		const here = yield* follow(presence.here);
-
-		const index = yield* follow<ContentIndex | undefined>(
-			actor === GM
-				? watch.index
-				: { get: Effect.undefined, changes: Stream.empty }
-		);
-
-		const problems = yield* follow<ReadonlyArray<string>>(
-			actor === GM
-				? watch.problems
-				: { get: Effect.succeed([]), changes: Stream.empty }
-		);
-
-		const stale = yield* follow<ReadonlyArray<string>>(
-			actor === GM
-				? watch.stale
-				: { get: Effect.succeed([]), changes: Stream.empty }
-		);
-
-		const held = yield* follow<ReadonlyArray<string>>(
-			actor === GM
-				? watch.held
-				: { get: Effect.succeed([]), changes: Stream.empty }
-		);
-
-		const joinNote =
-			options.joinNote === undefined
-				? undefined
-				: yield* follow(options.joinNote);
-
-		const alert =
-			options.alert === undefined ? undefined : yield* follow(options.alert);
-
-		const bots =
-			options.guide === undefined ? undefined : yield* follow(options.guide.on);
-
-		const run = yield* FiberSet.makeRuntimePromise<TableServices>();
-		const fork = yield* FiberSet.makeRuntime<TableServices>();
-
-		const projected = <A>(project: () => A, initial: A) =>
-			createMemo<A>((was) => {
-				try {
-					return kept(was, project());
-				} catch (error) {
-					fork(
-						Effect.logError(
-							`seat ${actor}: couldn't project the table`,
-							Cause.die(error)
-						)
-					);
-
-					return was;
+		const recent: View<ReadonlyArray<Line>> = gm
+			? {
+					get: latest,
+					changes: room.changes.pipe(Stream.mapEffect(() => latest)),
 				}
-			}, initial);
+			: NONE;
 
-		const [catalog, setCatalog] = createSignal<PrepCatalog>();
+		const index: View<ContentIndex | undefined> = gm ? watch.index : NOTHING;
+		const problems = gm ? watch.problems : NONE;
+		const stale = gm ? watch.stale : NONE;
+		const held = gm ? watch.held : NONE;
+		const joinNote = options.joinNote ?? NOTHING;
+		const alert = options.alert ?? NOTHING;
+		const bots = options.guide?.on ?? NO_BOTS;
+
+		const first: Inputs = {
+			state: yield* room.state,
+			here: yield* presence.here.get,
+			pending: yield* pending.get,
+			recent: yield* recent.get,
+			index: yield* index.get,
+			problems: yield* problems.get,
+			stale: yield* stale.get,
+			held: yield* held.get,
+			joinNote: yield* joinNote.get,
+			alert: yield* alert.get,
+			bots: yield* bots.get,
+			catalog: undefined,
+		};
+
+		const fork = yield* FiberSet.makeRuntime<TableServices>();
+		const run = yield* FiberSet.makeRuntimePromise<TableServices>();
+
+		const reportFailures = (failures: ReadonlyArray<unknown>) =>
+			Effect.forEach(
+				failures,
+				(failure) =>
+					Effect.logError(
+						`seat ${actor}: couldn't project the table`,
+						Cause.die(failure)
+					),
+				{ concurrency: 1, discard: true }
+			);
+
+		const initial = projectSnapshot(first, actor, ruleset, undefined);
+		yield* reportFailures(initial.failures);
+		const snapshots = yield* SubscriptionRef.make(initial.snapshot);
+		const current = { inputs: first };
+
+		const lock = yield* Semaphore.make(1);
+
+		const apply = (batch: ReadonlyArray<Change>) =>
+			Effect.gen(function* () {
+				const was = current.inputs;
+				let now = was;
+
+				for (const change of batch) {
+					now = change(now);
+				}
+
+				current.inputs = now;
+				const previous = yield* SubscriptionRef.get(snapshots);
+				const projected = projectSnapshot(now, actor, ruleset, previous);
+				yield* reportFailures(projected.failures);
+
+				const gmSideChanged =
+					gm &&
+					(was.state !== now.state ||
+						was.recent !== now.recent ||
+						was.catalog !== now.catalog ||
+						was.index !== now.index);
+
+				if (gmSideChanged || !sameSnapshot(previous, projected.snapshot)) {
+					yield* SubscriptionRef.set(snapshots, projected.snapshot);
+				}
+
+				return gm && catalogMoved(was, now, ruleset);
+			}).pipe(
+				lock.withPermits(1),
+				Effect.catchCause((cause) =>
+					Effect.as(
+						Effect.logError("a seat couldn't draw a change", cause),
+						false
+					)
+				)
+			);
 
 		const loadCatalog = content.catalog.pipe(
-			Effect.match({
-				onFailure: (failure) => Option.some(failure.message),
-				onSuccess: (files) => {
-					setCatalog(files);
-
-					return Option.none<string>();
-				},
+			Effect.matchEffect({
+				onFailure: (failure) => Effect.succeedSome(failure.message),
+				onSuccess: (files) =>
+					apply([(i) => ({ ...i, catalog: files })]).pipe(
+						Effect.as(Option.none<string>())
+					),
 			})
 		);
 
@@ -268,182 +488,71 @@ export const openSeat = (
 				)
 			);
 
-		const derived = createRoot((dispose) => ({
-			dispose,
-			feed: projected(
-				() => feedLines(state(), tableLabel(state(), ruleset)),
-				[]
-			),
-			present: projected((): ReadonlyArray<Present> => {
-				const label = tableLabel(state(), ruleset);
+		const follow = (batch: ReadonlyArray<Change>) =>
+			Effect.flatMap(apply(batch), (moved) =>
+				moved ? Effect.sync(() => fork(loadCatalog)) : Effect.void
+			);
 
-				return here().map((a) => ({ actor: a, label: label(a), gm: a === GM }));
-			}, []),
-			myName: projected(() => nameOf(state(), actor), undefined),
-			...(() => {
-				const ds = createMemo(() => state().ds);
-				const sw = createMemo(() => state().sw);
-				const pf = createMemo(() => state().pf);
-				const ff = createMemo(() => state().ff);
-				const stage = createMemo(() => state().stage);
-				const names = createMemo(() => state().core.names);
+		yield* Stream.mergeAll(
+			[
+				changesOf(
+					{ get: room.state, changes: room.changes },
+					(state): Change =>
+						(i) => ({ ...i, state })
+				),
+				changesOf(presence.here, (here): Change => (i) => ({ ...i, here })),
+				changesOf(pending, (value): Change => (i) => ({
+					...i,
+					pending: value,
+				})),
+				changesOf(recent, (value): Change => (i) => ({ ...i, recent: value })),
+				changesOf(index, (value): Change => (i) => ({ ...i, index: value })),
+				changesOf(problems, (value): Change => (i) => ({
+					...i,
+					problems: value,
+				})),
+				changesOf(stale, (value): Change => (i) => ({ ...i, stale: value })),
+				changesOf(held, (value): Change => (i) => ({ ...i, held: value })),
+				changesOf(joinNote, (value): Change => (i) => ({
+					...i,
+					joinNote: value,
+				})),
+				changesOf(alert, (value): Change => (i) => ({ ...i, alert: value })),
+				changesOf(bots, (value): Change => (i) => ({ ...i, bots: value })),
+			],
+			{ concurrency: "unbounded" }
+		).pipe(
+			Stream.groupedWithin(1024, BATCH),
+			Stream.runForEach(follow),
+			Effect.forkScoped
+		);
 
-				const slices = createMemo(() => ({
-					ds: ds(),
-					sw: sw(),
-					pf: pf(),
-					ff: ff(),
-					stage: stage(),
-					core: { names: names() },
-				}));
+		let notes = { index: first.index, map: notesOf(first.index) };
 
-				const mapId = createMemo(() => {
-					const now = slices();
+		const gmNotes = (key: string): Prose | undefined => {
+			const now = current.inputs.index;
 
-					if (ruleset === "set-world") {
-						return now.sw.map?.id;
-					}
+			if (now !== notes.index) {
+				notes = { index: now, map: notesOf(now) };
+			}
 
-					if (ruleset === "pf2e") {
-						return now.pf.map?.id;
-					}
-
-					if (ruleset === "freeform") {
-						return now.ff.map?.id;
-					}
-
-					return now.ds.map?.id;
-				});
-
-				if (actor === GM) {
-					createEffect(
-						on(
-							mapId,
-							(id) => {
-								const files = catalog();
-
-								if (
-									id !== undefined &&
-									files !== undefined &&
-									!files.maps.some((m) => m.id === id)
-								) {
-									fork(loadCatalog);
-								}
-							},
-							{ defer: true }
-						)
-					);
-
-					createEffect(
-						on(
-							index,
-							() => {
-								if (catalog() !== undefined) {
-									fork(loadCatalog);
-								}
-							},
-							{ defer: true }
-						)
-					);
-				}
-
-				const notes = createMemo((): ReadonlyMap<string, Prose> => {
-					const now = index();
-
-					if (now === undefined) {
-						return new Map();
-					}
-
-					return new Map(
-						keyedDocs(now).flatMap((k) => {
-							const text = gmNotesFor(now, k.key);
-
-							return text === undefined
-								? []
-								: [[k.key, notesProse(text)] as const];
-						})
-					);
-				});
-
-				return {
-					notes,
-					combat: projected(() => bandOf(slices(), actor, ruleset), undefined),
-					map: projected(() => mapOf(slices(), actor, ruleset), undefined),
-					stage: projected(() => stageOf(slices(), actor, ruleset), undefined),
-					party: projected(() => partyOf(slices(), actor, ruleset), []),
-					prep: projected(() => {
-						const files = catalog();
-
-						return files === undefined
-							? undefined
-							: prepOf(slices(), files, ruleset);
-					}, undefined),
-					prepStage: projected((): ReadonlyArray<PrepSection> => {
-						const files = catalog();
-
-						return files === undefined
-							? []
-							: prepStage(slices().stage, files, (encounter) =>
-									fightLinesOf(encounter, ruleset)
-								);
-					}, []),
-					sync: projected((): PrepItem | undefined => {
-						const { cards } = slices().stage;
-						const shown = held().filter((key) => cards[key] !== undefined);
-
-						const lines = [
-							...resyncLinesOf(slices(), stale(), ruleset),
-							...shown.map((key) => `/sync ${key}`),
-						];
-
-						const [first] = lines;
-
-						if (first === undefined) {
-							return undefined;
-						}
-
-						const members = partyOf(slices(), actor, ruleset);
-
-						const named = [
-							...stale().map(
-								(id) => members.find((m) => m.id === id)?.name ?? id
-							),
-							...shown.map((key) => cards[key]?.card.title ?? key),
-						];
-
-						return {
-							kind: "send",
-							label: `Sync ${named.join(", ")}`,
-							line: first,
-							lines,
-						};
-					}, undefined),
-				};
-			})(),
-		}));
-
-		yield* Effect.addFinalizer(() => Effect.sync(derived.dispose));
-
-		const prep: PrepSource = {
-			view: derived.prep,
-			reload,
-			stage: derived.prepStage,
-			sync: derived.sync,
+			return notes.map.get(key);
 		};
 
 		const footer =
 			options.helpFooter === undefined ? "" : `\n\n${options.helpFooter}`;
 
-		const view: Types.Mutable<TableView> = {
+		const { guide } = options;
+
+		const view: TableView = {
 			me: actor,
 			room: options.room,
-			feed: derived.feed,
-			present: derived.present,
-			myName: derived.myName,
-			combat: derived.combat,
-			map: derived.map,
-			stage: derived.stage,
-			party: derived.party,
+			...ifDefined(options.joinHint, (joinHint) => ({ joinHint })),
+			hasPrep: gm,
+			hasGuide: guide !== undefined,
+			hasStage: true,
+			initial: initial.snapshot,
+			snapshots: SubscriptionRef.changes(snapshots),
 			submit: async (line) =>
 				await run(
 					runLine(actor, line, "seat", options.rateKey ?? actor).pipe(
@@ -457,53 +566,25 @@ export const openSeat = (
 					)
 				),
 			complete: (line) =>
-				(actor === GM ? knockCompletions(line, pending()) : undefined) ??
-				completeLine(state(), actor, line, ruleset),
-			actions: (id) => actionsOf(state(), actor, ruleset, id),
+				(gm ? knockCompletions(line, current.inputs.pending) : undefined) ??
+				completeLine(current.inputs.state, actor, line, ruleset),
+			actions: (id) => actionsOf(current.inputs.state, actor, ruleset, id),
+			gmNotes: (key) => (gm ? gmNotes(key) : undefined),
 			debug: () =>
-				actor === GM
-					? debugText(state(), recent())
+				gm
+					? debugText(current.inputs.state, current.inputs.recent)
 					: "Only the GM can see the table's state.",
+			reloadPrep: async () => (gm ? await reload() : undefined),
+			setBots: async (enabled) => {
+				if (guide !== undefined) {
+					await run(guide.set(enabled));
+				}
+			},
 			leave: options.leave,
 		};
 
-		if (actor === GM) {
-			view.prep = prep;
-			view.knocks = createMemo(() => pending().map(shownKnock));
-			view.gmNotes = (key) => derived.notes().get(key);
-			view.contentProblems = problems;
-		}
-
-		if (options.joinHint !== undefined) {
-			view.joinHint = options.joinHint;
-		}
-
-		if (joinNote !== undefined) {
-			view.joinNote = joinNote;
-		}
-
-		if (alert !== undefined) {
-			view.alert = alert;
-		}
-
-		if (options.guide !== undefined && bots !== undefined) {
-			const { guide } = options;
-			view.guide = {
-				bots,
-				setBots: async (enabled) => {
-					await run(guide.set(enabled));
-				},
-			};
-		}
-
 		return view;
 	});
-
-const shownKnock = (knock: Knock): KnockShown => ({
-	actor: knock.actor,
-	name: knock.name,
-	short: shortFingerprint(knock.fingerprint),
-});
 
 const isActorId = Schema.is(ActorId);
 
@@ -548,12 +629,9 @@ export const knockSeat = (
 			!removed(yield* room.state, actor) &&
 			(yield* knocks.holds(options.invite));
 
-		const [status, setStatus] = createSignal<KnockStatus>({
-			kind: "naming",
-			invited,
-		});
-
-		const [table, setTable] = createSignal<TableView>();
+		const initialStatus: KnockStatus = { kind: "naming", invited };
+		const status = yield* SubscriptionRef.make<KnockStatus>(initialStatus);
+		const table = yield* Deferred.make<TableView>();
 		const admitted = yield* Deferred.make<"in">();
 		const turned = yield* Deferred.make<string>();
 		const waiter = yield* Ref.make(Option.none<Fiber.Fiber<void>>());
@@ -588,19 +666,23 @@ export const knockSeat = (
 				return Option.some(`${actor} can't sit at this table.`);
 			}
 
-			const current = status();
+			const now = yield* SubscriptionRef.get(status);
 			const token = options.invite;
 
 			if (
-				current.kind === "naming" &&
-				current.invited &&
+				now.kind === "naming" &&
+				now.invited &&
 				token !== undefined &&
 				!removed(state, actor)
 			) {
 				const spent = yield* knocks.redeem(token);
 
 				if (!spent) {
-					setStatus({ kind: "naming", invited: false, said: SPENT_INVITE });
+					yield* SubscriptionRef.set(status, {
+						kind: "naming",
+						invited: false,
+						said: SPENT_INVITE,
+					});
 
 					return Option.none<string>();
 				}
@@ -636,7 +718,7 @@ export const knockSeat = (
 				return Option.some(knocked.failure.message);
 			}
 
-			setStatus({ kind: "waiting", name: checked });
+			yield* SubscriptionRef.set(status, { kind: "waiting", name: checked });
 
 			const fiber = yield* knocked.success.ended.pipe(
 				Effect.flatMap((end) =>
@@ -657,20 +739,21 @@ export const knockSeat = (
 		const view: KnockView = {
 			room: options.room,
 			me: shortFingerprint(fingerprint),
-			status,
+			initial: initialStatus,
+			statuses: SubscriptionRef.changes(status),
+			admitted: Stream.fromEffect(Deferred.await(table)),
 			knock: async (name) => Option.getOrUndefined(await run(knockAs(name))),
 			leave: options.leave,
 		};
 
-		yield* mountDoorway(renderer, view, table);
+		yield* mountDoorway(renderer, view);
 
 		yield* Effect.sleep(NAMING_TIMEOUT_MS).pipe(
-			Effect.andThen(
-				Effect.suspend(() =>
-					status().kind === "naming"
-						? Deferred.succeed(turned, NAMING_TIMEOUT_TEXT)
-						: Effect.void
-				)
+			Effect.andThen(SubscriptionRef.get(status)),
+			Effect.flatMap((now) =>
+				now.kind === "naming"
+					? Deferred.succeed(turned, NAMING_TIMEOUT_TEXT)
+					: Effect.void
 			),
 			Effect.forkScoped
 		);
@@ -688,12 +771,12 @@ export const knockSeat = (
 			}
 
 			yield* Effect.logInfo(`seat ${actor}: let in at the door`);
-			setTable(yield* openSeat(options));
+			yield* Deferred.succeed(table, yield* openSeat(options));
 
 			return yield* Effect.never;
 		}
 
-		setStatus({ kind: "turned", text: outcome });
+		yield* SubscriptionRef.set(status, { kind: "turned", text: outcome });
 		yield* Effect.logInfo(`seat ${actor}: turned away at the door`);
 		yield* Effect.sleep(TURNED_AWAY_MS);
 		options.leave();
@@ -701,30 +784,30 @@ export const knockSeat = (
 		return yield* Effect.never;
 	});
 
+const seatLayer = (renderer: CliRenderer) =>
+	Layer.mergeAll(
+		OpenTuiHost.layerFromRenderer(renderer),
+		TableTerminal.layer(renderer)
+	);
+
+const sizeOf = (renderer: CliRenderer) => ({
+	width: renderer.width,
+	height: renderer.height,
+});
+
 const mountDoorway = (
 	renderer: CliRenderer,
-	knock: KnockView,
-	table: Accessor<TableView | undefined>
+	knock: KnockView
 ): Effect.Effect<void, never, Scope.Scope> =>
 	Effect.gen(function* () {
-		const fork = yield* FiberSet.makeRuntime();
+		const context = yield* Layer.build(seatLayer(renderer));
 
-		const report = (cause: unknown) => {
-			fork(
-				Effect.logError(
-					`seat ${knock.me}: couldn't draw the door`,
-					Cause.die(cause)
-				)
-			);
-		};
-
-		yield* Effect.promise(async () => {
-			await render(
-				() =>
-					catchError(() => createComponent(Doorway, { knock, table }), report),
-				renderer
-			);
-		});
+		yield* Renderer.mount(
+			Doorway,
+			{ knock, initialSize: sizeOf(renderer) },
+			renderer.root,
+			{ head: false }
+		).pipe(Effect.provideContext(context));
 	});
 
 export const mountTable = (
@@ -732,21 +815,12 @@ export const mountTable = (
 	view: TableView
 ): Effect.Effect<void, never, Scope.Scope> =>
 	Effect.gen(function* () {
-		const fork = yield* FiberSet.makeRuntime();
+		const context = yield* Layer.build(seatLayer(renderer));
 
-		const report = (cause: unknown) => {
-			fork(
-				Effect.logError(
-					`seat ${view.me}: couldn't draw the table`,
-					Cause.die(cause)
-				)
-			);
-		};
-
-		yield* Effect.promise(async () => {
-			await render(
-				() => catchError(() => createComponent(App, { view }), report),
-				renderer
-			);
-		});
+		yield* Renderer.mount(
+			App,
+			{ view, initialSize: sizeOf(renderer) },
+			renderer.root,
+			{ head: false }
+		).pipe(Effect.provideContext(context));
 	});

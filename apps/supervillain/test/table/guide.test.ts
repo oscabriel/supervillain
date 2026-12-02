@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { testRender } from "@opentui/solid";
 import { GM } from "@supervillain/domain";
 import type { PrepView } from "@supervillain/domain";
 
-import { App } from "../../src/table/App.tsx";
 import {
 	botStatus,
 	EMPTY_GUIDE_MARKS,
@@ -20,15 +18,15 @@ import {
 import { must } from "../game/must.ts";
 import { fight, sampleFord } from "./combat.ts";
 import { fakeView, gm, line } from "./fakeView.ts";
+import { mountApp } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 import { fordRoad } from "./maps.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+let current: Harness | undefined;
 
-let setup: Setup | undefined;
-
-afterEach(() => {
-	setup?.renderer.destroy();
-	setup = undefined;
+afterEach(async () => {
+	await current?.close();
+	current = undefined;
 });
 
 const SAMPLE_PREP: PrepView = {
@@ -39,14 +37,13 @@ const SAMPLE_PREP: PrepView = {
 	start: { line: "/start" },
 };
 
-const settle = async (t: Setup) => {
+const settle = async (t: Harness) => {
 	await Bun.sleep(1);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
-const where = (t: Setup, text: string) => {
+const where = (t: Harness, text: string) => {
 	const rows = t.captureCharFrame().split("\n");
 
 	for (let row = 0; row < rows.length; row += 1) {
@@ -60,28 +57,28 @@ const where = (t: Setup, text: string) => {
 	throw new Error(`'${text}' isn't on screen:\n${t.captureCharFrame()}`);
 };
 
-const click = async (t: Setup, text: string) => {
+const click = async (t: Harness, text: string) => {
 	const at = where(t, text);
 	await t.mockMouse.click(at.col + 1, at.row, undefined, { delayMs: 0 });
 
 	return await settle(t);
 };
 
-const enter = async (t: Setup, text: string) => {
+const enter = async (t: Harness, text: string) => {
 	await t.mockInput.typeText(text);
 	t.mockInput.pressEnter();
 
 	return await settle(t);
 };
 
-const alt = async (t: Setup, digit: number) => {
+const alt = async (t: Harness, digit: number) => {
 	t.mockInput.pressKey(String(digit), { meta: true });
 
 	return await settle(t);
 };
 
-const activeTabs = (t: Setup) => {
-	const row = t
+const activeTabs = (t: Harness) => {
+	const row = t.setup
 		.captureSpans()
 		.lines.find((l) => l.spans.some((s) => s.text.includes("tour")));
 
@@ -110,15 +107,9 @@ const mount = async (
 	width = 100,
 	height = 30
 ) => {
-	setup = await testRender(() => <App view={fake.view} />, {
-		width,
-		height,
-		exitOnCtrlC: false,
-		autoFocus: false,
-	});
-	await setup.renderOnce();
+	current = await mountApp(fake.view, { width, height, autoFocus: false });
 
-	return setup;
+	return current;
 };
 
 describe("guide panel data", () => {

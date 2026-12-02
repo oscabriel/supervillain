@@ -172,8 +172,6 @@ export const sandboxGate = (limits: SandboxLimits): SandboxGate => {
 };
 
 const tableModules = Effect.promise(async () => {
-	await import("../../preload.ts");
-
 	const [services, seat, sandbox] = await Promise.all([
 		import("../host/services.ts"),
 		import("../host/Seat.ts"),

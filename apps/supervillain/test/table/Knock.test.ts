@@ -1,30 +1,27 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { testRender } from "@opentui/solid";
-import { createSignal } from "solid-js";
+import { Deferred, Effect, Stream, SubscriptionRef } from "effect";
 
-import { App } from "../../src/table/App.tsx";
-import { Doorway } from "../../src/table/Doorway.tsx";
 import { keyAction } from "../../src/table/input.ts";
 import {
 	INVITE_INTRO,
 	KNOCK_INTRO,
 	waitingText,
-} from "../../src/table/Knock.tsx";
+} from "../../src/table/Knock.ts";
 import type {
 	KnockStatus,
 	KnockView,
 	TableView,
 } from "../../src/table/view.ts";
 import { fakeView, gm } from "./fakeView.ts";
+import { mountApp, mountDoorway } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+let current: Harness | undefined;
 
-let setup: Setup | undefined;
-
-afterEach(() => {
-	setup?.renderer.destroy();
-	setup = undefined;
+afterEach(async () => {
+	await current?.close();
+	current = undefined;
 });
 
 const ANA = {
@@ -43,23 +40,20 @@ const key = (name: string, meta: boolean) => ({
 	sequence: name,
 });
 
-const settle = async (t: Setup) => {
+const settle = async (t: Harness) => {
 	await Bun.sleep(30);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
-const mountApp = async (fake: ReturnType<typeof fakeView>) => {
-	setup = await testRender(() => <App view={fake.view} />, {
+const mount = async (fake: ReturnType<typeof fakeView>) => {
+	current = await mountApp(fake.view, {
 		width: 100,
 		height: 30,
-		exitOnCtrlC: false,
 		autoFocus: false,
 	});
-	await setup.renderOnce();
 
-	return setup;
+	return current;
 };
 
 const gmTable = () =>
@@ -72,7 +66,7 @@ const gmTable = () =>
 describe("the GM's knock banner", () => {
 	test("shows the oldest knock with its key, how many more wait, and nothing once none do", async () => {
 		const fake = gmTable();
-		const t = await mountApp(fake);
+		const t = await mount(fake);
 		const frame = await settle(t);
 		const banner = frame.split("\n").find((row) => row.includes("knocks"));
 		expect(banner).toContain("⚑ Ana (ab12cd34) knocks · [Admit] [Deny]");
@@ -83,7 +77,7 @@ describe("the GM's knock banner", () => {
 
 	test("[Admit] and [Deny] answer the oldest knock by its key", async () => {
 		const fake = gmTable();
-		const t = await mountApp(fake);
+		const t = await mount(fake);
 		const frame = await settle(t);
 		const rows = frame.split("\n");
 		const row = rows.findIndex((r) => r.includes("[Admit]"));
@@ -102,7 +96,7 @@ describe("the GM's knock banner", () => {
 
 	test("Alt+Y lets the oldest in and Alt+N turns them away", async () => {
 		const fake = gmTable();
-		const t = await mountApp(fake);
+		const t = await mount(fake);
 		await settle(t);
 		t.mockInput.pressKey("y", { meta: true });
 		await settle(t);
@@ -116,7 +110,7 @@ describe("the GM's knock banner", () => {
 
 	test("a table with nobody knocking ignores Alt+Y", async () => {
 		const fake = fakeView({ me: "gm", present: [gm] });
-		const t = await mountApp(fake);
+		const t = await mount(fake);
 		t.mockInput.pressKey("y", { meta: true });
 		await settle(t);
 		expect(fake.submitted).toEqual([]);
@@ -136,15 +130,17 @@ describe("the GM's knock banner", () => {
 });
 
 const door = (status: KnockStatus, answer?: string) => {
-	const [shown, setShown] = createSignal<KnockStatus>(status);
-	const [table, setTable] = createSignal<TableView>();
+	const shown = Effect.runSync(SubscriptionRef.make<KnockStatus>(status));
+	const table = Deferred.makeUnsafe<TableView>();
 	const asked: Array<string> = [];
 	let left = 0;
 
 	const view: KnockView = {
 		room: "den",
 		me: "ab12cd34",
-		status: shown,
+		initial: status,
+		statuses: SubscriptionRef.changes(shown),
+		admitted: Stream.fromEffect(Deferred.await(table)),
 		knock: async (name) => {
 			asked.push(name);
 
@@ -155,17 +151,27 @@ const door = (status: KnockStatus, answer?: string) => {
 		},
 	};
 
-	return { view, asked, setShown, table, setTable, left: () => left };
+	return {
+		view,
+		asked,
+		setShown: (next: KnockStatus) => {
+			Effect.runSync(SubscriptionRef.set(shown, next));
+		},
+		setTable: (next: TableView) => {
+			Effect.runSync(Deferred.succeed(table, next));
+		},
+		left: () => left,
+	};
 };
 
 const mountDoor = async (fake: ReturnType<typeof door>) => {
-	setup = await testRender(
-		() => <Doorway knock={fake.view} table={fake.table} />,
-		{ width: 100, height: 30, exitOnCtrlC: false, autoFocus: false }
-	);
-	await setup.renderOnce();
+	current = await mountDoorway(fake.view, {
+		width: 100,
+		height: 30,
+		autoFocus: false,
+	});
 
-	return setup;
+	return current;
 };
 
 describe("the door", () => {
@@ -211,6 +217,7 @@ describe("the door", () => {
 		const fake = door({ kind: "waiting", name: "Ana" });
 		const t = await mountDoor(fake);
 		t.mockInput.pressCtrlC();
+		await settle(t);
 		expect(fake.left()).toBe(1);
 		fake.setTable(fakeView({ room: "den", myName: "Ana" }).view);
 		const seated = await settle(t);

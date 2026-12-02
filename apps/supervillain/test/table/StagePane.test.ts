@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { testRender } from "@opentui/solid";
-
-import { App } from "../../src/table/App.tsx";
 import { must } from "../game/must.ts";
 import { fight, vex } from "./combat.ts";
 import { alice, fakeView, gm } from "./fakeView.ts";
+import { mountApp } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 import { fordRoad } from "./maps.ts";
 import {
 	brann,
@@ -15,13 +14,11 @@ import {
 	kesh,
 } from "./stageViews.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+let current: Harness | undefined;
 
-let setup: Setup | undefined;
-
-afterEach(() => {
-	setup?.renderer.destroy();
-	setup = undefined;
+afterEach(async () => {
+	await current?.close();
+	current = undefined;
 });
 
 const mount = async (
@@ -29,34 +26,26 @@ const mount = async (
 	width = 100,
 	height = 45
 ) => {
-	setup = await testRender(() => <App view={fake.view} />, {
-		width,
-		height,
-		exitOnCtrlC: false,
-		autoFocus: false,
-	});
-	await setup.renderOnce();
+	await current?.close();
+	current = await mountApp(fake.view, { width, height, autoFocus: false });
 
-	return setup;
+	return current;
 };
 
-const settle = async (t: Setup) => {
+const settle = async (t: Harness) => {
 	await Bun.sleep(1);
-	await t.renderOnce();
-	await Bun.sleep(1);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
-const enter = async (t: Setup, text: string) => {
+const enter = async (t: Harness, text: string) => {
 	await t.mockInput.typeText(text);
 	t.mockInput.pressEnter();
 
 	return await settle(t);
 };
 
-const where = (t: Setup, text: string, from = 0) => {
+const where = (t: Harness, text: string, from = 0) => {
 	const rows = t.captureCharFrame().split("\n");
 
 	for (let row = from; row < rows.length; row += 1) {
@@ -70,7 +59,7 @@ const where = (t: Setup, text: string, from = 0) => {
 	throw new Error(`'${text}' isn't on screen:\n${t.captureCharFrame()}`);
 };
 
-const click = async (t: Setup, text: string) => {
+const click = async (t: Harness, text: string) => {
 	const at = where(t, text);
 	await t.mockMouse.click(at.col, at.row, undefined, { delayMs: 0 });
 
@@ -255,7 +244,6 @@ describe("the codex", () => {
 		await enter(t, "/codex ghost");
 
 		const bare = fakeView({ myName: "Alice" });
-		setup?.renderer.destroy();
 		const u = await mount(bare);
 		await enter(u, "/codex");
 

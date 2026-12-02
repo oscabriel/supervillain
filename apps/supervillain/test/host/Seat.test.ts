@@ -28,7 +28,7 @@ import {
 import { tableServices } from "../../src/host/services.ts";
 import type { TableServices } from "../../src/host/services.ts";
 import { TableRoom } from "../../src/host/TableRoom.ts";
-import type { TableView } from "../../src/table/view.ts";
+import type { TableSnapshot, TableView } from "../../src/table/view.ts";
 import { campaignOf, FULL } from "../content/files.ts";
 import { combatant, fight, vex } from "../table/combat.ts";
 import { fakeView } from "../table/fakeView.ts";
@@ -39,6 +39,7 @@ import {
 } from "./campaign.ts";
 import { effect, must, waitFor } from "./effect.ts";
 import type { Platform } from "./effect.ts";
+import { current, following } from "./snapshots.ts";
 
 const alice = "key:SHA256:aliceAAAAkeyfingerprint";
 
@@ -76,16 +77,15 @@ const capturing = (logs: Array<string>) =>
 	});
 
 const reload = (view: TableView) =>
-	Effect.promise(
-		async () => await must(view.prep, "the GM has a prep panel").reload()
-	);
+	Effect.promise(async () => await view.reloadPrep());
 
-const prepNow = (view: TableView) =>
-	must(view.prep?.view(), "the prep lists are loaded");
+const prepNow = (now: () => TableSnapshot) =>
+	must(now().prep, "the prep lists are loaded");
 
 interface Seated {
 	readonly t: TestRendererSetup;
 	readonly view: Effect.Success<ReturnType<typeof openSeat>>;
+	readonly now: () => TableSnapshot;
 	readonly left: () => number;
 	readonly close: Effect.Effect<void>;
 }
@@ -118,12 +118,14 @@ const seat = (actor: string) =>
 			},
 		}).pipe(Scope.provide(scope));
 
-		yield* mountTable(t.renderer, view);
+		yield* mountTable(t.renderer, view).pipe(Scope.provide(scope));
+		const now = yield* following(view).pipe(Scope.provide(scope));
 		yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
 
 		return {
 			t,
 			view,
+			now,
 			left: () => left,
 			close: Scope.close(scope, Exit.void),
 		} satisfies Seated;
@@ -148,7 +150,9 @@ const overState = (actor: string) =>
 			Effect.provideService(Logger.CurrentLoggers, new Set([capturing(logs)]))
 		);
 
-		return { room, state, logs, view };
+		const now = yield* following(view);
+
+		return { room, state, logs, view, now };
 	});
 
 const frameAfter = async (
@@ -208,10 +212,12 @@ describe("a seat over a real room", () => {
 						},
 					});
 
+					const now = yield* following(view);
+
 					const settled = (want: string | undefined) =>
 						waitFor(
 							`the alert to read ${want ?? "nothing"}`,
-							() => view.alert?.() === want,
+							() => now().alert === want,
 							2000
 						);
 
@@ -245,8 +251,8 @@ describe("a seat over a real room", () => {
 				yield* frameWhere(b, "the line in Bob's feed", (f) =>
 					f.includes("Alice: hello all")
 				);
-				expect(b.view.myName()).toBeUndefined();
-				expect(a.view.myName()).toBe("Alice");
+				expect(b.now().myName).toBeUndefined();
+				expect(a.now().myName).toBe("Alice");
 			})
 		)
 	);
@@ -264,7 +270,7 @@ describe("a seat over a real room", () => {
 				yield* frameWhere(b, "the relabelled line", (f) =>
 					f.includes("Alice: hi before my name")
 				);
-				expect(b.view.feed().map((l) => l.who)).toEqual([
+				expect(b.now().feed.map((l) => l.who)).toEqual([
 					"GM",
 					"Alice",
 					"Alice",
@@ -279,13 +285,13 @@ describe("a seat over a real room", () => {
 				const a = yield* seat(alice);
 				const b = yield* seat(bob);
 				yield* frameWhere(a, "Bob's seat", (f) => f.includes("bobBBBBB"));
-				expect(a.view.present()).toEqual([
+				expect(a.now().present).toEqual([
 					{ actor: alice, label: "aliceAAA", gm: false },
 					{ actor: bob, label: "bobBBBBB", gm: false },
 				]);
 				yield* b.close;
 				yield* frameWhere(a, "Bob gone", (f) => !f.includes("bobBBBBB"));
-				expect(a.view.present().map((p) => p.actor)).toEqual([alice]);
+				expect(a.now().present.map((p) => p.actor)).toEqual([alice]);
 			})
 		)
 	);
@@ -310,7 +316,7 @@ describe("a seat over a real room", () => {
 
 					expect(bobs).not.toContain("/narrate <text>");
 					b.t.mockInput.pressCtrlC();
-					expect(b.left()).toBe(1);
+					yield* waitFor("Bob to leave", () => b.left() === 1);
 					expect((yield* Effect.flatMap(TableRoom, (r) => r.state)).seq).toBe(
 						3
 					);
@@ -332,20 +338,20 @@ describe("a seat over a real room", () => {
 					yield* frameWhere(a, "the first line", (f) =>
 						f.includes("Alice: first")
 					);
-					const before = a.view.feed();
+					const before = a.now().feed;
 					yield* type(a, "second");
 					yield* frameWhere(a, "the second line", (f) =>
 						f.includes("Alice: second")
 					);
-					const after = a.view.feed();
+					const after = a.now().feed;
 					expect(after).toHaveLength(4);
 					expect(after[0]).toBe(before[0]);
 					expect(after[1]).toBe(before[1]);
 					expect(after[2]).toBe(before[2]);
 					yield* type(a, "/name Vex");
 					yield* frameWhere(a, "the rename", (f) => f.includes("Vex: first"));
-					expect(a.view.feed()[2]).not.toBe(before[2]);
-					expect(a.view.feed()[2]).toMatchObject({ who: "Vex", text: "first" });
+					expect(a.now().feed[2]).not.toBe(before[2]);
+					expect(a.now().feed[2]).toMatchObject({ who: "Vex", text: "first" });
 				})
 			)
 	);
@@ -371,7 +377,7 @@ describe("a seat over a real room", () => {
 				Effect.gen(function* () {
 					const g = yield* seat("gm");
 					const a = yield* seat(alice);
-					expect(g.view.combat?.()).toBeUndefined();
+					expect(g.now().combat).toBeUndefined();
 					yield* type(a, "Alice");
 					yield* type(g, "/hero brann");
 					yield* type(g, "/hero kesh");
@@ -383,18 +389,18 @@ describe("a seat over a real room", () => {
 						f.includes("Brann (Alice)")
 					);
 					expect(
-						g.view.combat?.()?.combatants.map((c) => [c.name, c.mine])
+						g.now().combat?.combatants.map((c) => [c.name, c.mine])
 					).toEqual([
 						["Brann (Alice)", false],
 						["Kesh", false],
 					]);
 					expect(
-						a.view.combat?.()?.combatants.map((c) => [c.name, c.mine])
+						a.now().combat?.combatants.map((c) => [c.name, c.mine])
 					).toEqual([
 						["Brann", true],
 						["Kesh", false],
 					]);
-					expect(g.view.present().map((p) => p.label)).toEqual([
+					expect(g.now().present.map((p) => p.label)).toEqual([
 						"GM",
 						"Alice (Brann)",
 					]);
@@ -405,7 +411,7 @@ describe("a seat over a real room", () => {
 					);
 					yield* type(g, "/start");
 					yield* frameWhere(a, "the fight", (f) => f.includes("round 1"));
-					const band = a.view.combat?.();
+					const band = a.now().combat;
 					expect(band).toMatchObject({ active: true, round: 1 });
 					expect(
 						band?.combatants.map((c) => [c.id, c.side, c.stamina, c.max])
@@ -430,19 +436,19 @@ describe("a seat over a real room", () => {
 					yield* frameWhere(
 						g,
 						"Brann's token",
-						() => (g.view.map?.()?.tokens.length ?? 0) > 0
+						() => (g.now().map?.tokens.length ?? 0) > 0
 					);
-					const [band, map] = [g.view.combat?.(), g.view.map?.()];
+					const [band, map] = [g.now().combat, g.now().map];
 					yield* type(g, "just chatting");
 					yield* frameWhere(g, "the chat", (f) =>
 						f.includes("GM: just chatting")
 					);
-					expect(g.view.combat?.()).toBe(band);
-					expect(g.view.map?.()).toBe(map);
+					expect(g.now().combat).toBe(band);
+					expect(g.now().map).toBe(map);
 					yield* type(g, "/dmg brann 1");
 					yield* frameWhere(g, "the damage", (f) => f.includes("23/24"));
-					expect(g.view.combat?.()).not.toBe(band);
-					expect(g.view.map?.()).toBe(map);
+					expect(g.now().combat).not.toBe(band);
+					expect(g.now().map).toBe(map);
 				})
 			)
 	);
@@ -454,17 +460,11 @@ describe("a seat over a real room", () => {
 				Effect.gen(function* () {
 					const g = yield* seat("gm");
 					yield* reload(g.view);
-					yield* waitFor(
-						"the prep lists",
-						() => g.view.prep?.view() !== undefined
-					);
-					const before = prepNow(g.view);
+					yield* waitFor("the prep lists", () => g.now().prep !== undefined);
+					const before = prepNow(g.now);
 					yield* type(g, "/hero brann");
-					yield* waitFor(
-						"Brann in the party",
-						() => g.view.prep?.view() !== before
-					);
-					const after = prepNow(g.view);
+					yield* waitFor("Brann in the party", () => g.now().prep !== before);
+					const after = prepNow(g.now);
 
 					const items = (v: typeof after, title: string) =>
 						v.sections.find((s) => s.title === title)?.items ?? [];
@@ -510,11 +510,13 @@ describe("a seat over a real room", () => {
 						})
 					);
 
+					const now = yield* following(view);
+
 					const send = (line: string) =>
 						Effect.promise(async () => await view.submit(line));
 
 					yield* send("/map ford-road");
-					yield* waitFor("the map", () => view.map?.() !== undefined);
+					yield* waitFor("the map", () => now().map !== undefined);
 					yield* Effect.promise(async () => {
 						await rm(path.join(content.dir, "maps", "ford-road.txt"));
 					});
@@ -525,12 +527,15 @@ describe("a seat over a real room", () => {
 					yield* send("/dmg brann 1");
 					yield* waitFor(
 						"the damage",
-						() => view.combat?.()?.combatants[0]?.stamina === 23
+						() => now().combat?.combatants[0]?.stamina === 23
 					);
 					expect(reads).toBe(1);
 					yield* send("/map new keep 7");
 					yield* waitFor("the new map among the files", () => reads === 2);
-					expect(view.prep?.view()?.maps.loaded?.name).toBeDefined();
+					yield* waitFor(
+						"the new map in the prep lists",
+						() => now().prep?.maps.loaded?.name !== undefined
+					);
 				})
 			)
 	);
@@ -573,7 +578,7 @@ describe("a seat over a real room", () => {
 		() =>
 			atTable(
 				Effect.gen(function* () {
-					const { room, state, logs, view } = yield* overState(alice);
+					const { room, state, logs, now } = yield* overState(alice);
 					const good = yield* room.state;
 
 					const noMap = Object.defineProperty({ ...good.ds }, "map", {
@@ -586,7 +591,7 @@ describe("a seat over a real room", () => {
 					yield* waitFor("the log", () =>
 						logs.some((l) => l.includes("a map the seat can't read"))
 					);
-					expect(view.map?.()).toBeUndefined();
+					expect(now().map).toBeUndefined();
 
 					const gm = yield* openSeat({
 						actor: "gm",
@@ -598,10 +603,7 @@ describe("a seat over a real room", () => {
 						yield* Effect.promise(async () => await gm.submit("/map ford-road"))
 					).toBeUndefined();
 					yield* SubscriptionRef.set(state, yield* room.state);
-					yield* waitFor(
-						"the map",
-						() => view.map?.()?.name === "The Ford Road"
-					);
+					yield* waitFor("the map", () => now().map?.name === "The Ford Road");
 				})
 			)
 	);
@@ -668,7 +670,7 @@ describe("a seat over a real room", () => {
 				Effect.gen(function* () {
 					const g = yield* seat("gm");
 					const a = yield* seat(alice);
-					expect(g.view.map?.()).toBeUndefined();
+					expect(g.now().map).toBeUndefined();
 					yield* type(a, "Alice");
 					yield* type(g, "/hero brann");
 					yield* frameWhere(a, "Brann", (f) =>
@@ -686,9 +688,9 @@ describe("a seat over a real room", () => {
 					yield* frameWhere(
 						g,
 						"Brann's token",
-						() => (g.view.map?.()?.tokens.length ?? 0) > 0
+						() => (g.now().map?.tokens.length ?? 0) > 0
 					);
-					const mine = a.view.map?.();
+					const mine = a.now().map;
 					expect(mine).toMatchObject({
 						name: "The Ford Road",
 						width: 20,
@@ -716,10 +718,10 @@ describe("a seat over a real room", () => {
 
 					expect(reach.has("7,4")).toBe(false);
 					expect(reach.has("1,1")).toBe(false);
-					expect(g.view.map?.()?.tokens.map((t) => [t.mark, t.mine])).toEqual([
+					expect(g.now().map?.tokens.map((t) => [t.mark, t.mine])).toEqual([
 						["B", false],
 					]);
-					expect(g.view.map?.()?.reach).toEqual([]);
+					expect(g.now().map?.reach).toEqual([]);
 				})
 			)
 	);
@@ -781,16 +783,16 @@ describe("a seat over a real room", () => {
 
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const shown = (view: TableView) =>
+const shown = (view: TableView, now: TableSnapshot) =>
 	json({
-		stage: view.stage?.(),
-		party: view.party?.(),
-		feed: view.feed(),
-		present: view.present(),
-		prep: view.prep?.view(),
-		prepStage: view.prep?.stage?.(),
-		gmNotes: view.gmNotes === undefined ? "none" : "some",
-		problems: view.contentProblems?.(),
+		stage: now.stage,
+		party: now.party,
+		feed: now.feed,
+		present: now.present,
+		prep: now.prep,
+		prepStage: now.prepStage,
+		notes: view.gmNotes("scene:market"),
+		problems: now.contentProblems,
 		debug: view.debug(),
 	});
 
@@ -831,13 +833,13 @@ describe("GM notes at a seat", () => {
 						yield* waitFor(
 							"the stage at both seats",
 							() =>
-								player.view.stage?.()?.scene?.key === "scene:market" &&
-								gm.view.stage?.()?.pinned.length === 2 &&
-								gm.view.prep !== undefined
+								player.now().stage?.scene?.key === "scene:market" &&
+								gm.now().stage?.pinned.length === 2 &&
+								gm.view.hasPrep
 						);
 						yield* reload(gm.view);
 
-						const theirs = shown(player.view);
+						const theirs = shown(player.view, yield* current(player.view));
 
 						expect(theirs).toContain("The Drowned Market");
 						expect(theirs).toContain("Water laps at the boards.");
@@ -845,10 +847,10 @@ describe("GM notes at a seat", () => {
 						expect(theirs).toContain("A torn ledger page");
 						expect(theirs).toContain("Rook");
 						expect(theirs).not.toContain(SECRET);
-						expect(player.view.prep).toBeUndefined();
-						expect(player.view.gmNotes).toBeUndefined();
-						expect(player.view.contentProblems).toBeUndefined();
-						expect(player.view.party?.().map((m) => m.name)).toEqual(["Rook"]);
+						expect(player.view.hasPrep).toBe(false);
+						expect(player.view.gmNotes("scene:market")).toBeUndefined();
+						expect(player.now().contentProblems).toEqual([]);
+						expect(player.now().party.map((m) => m.name)).toEqual(["Rook"]);
 
 						const frame = yield* Effect.promise(async () => {
 							await player.t.renderOnce();
@@ -869,7 +871,9 @@ describe("GM notes at a seat", () => {
 						);
 						expect(notes?.("handout:nowhere")).toBeUndefined();
 						expect(
-							(gm.view.prep?.stage?.() ?? []).map((section) => section.title)
+							(yield* current(gm.view)).prepStage.map(
+								(section) => section.title
+							)
 						).toEqual(["scenes", "npcs", "handouts", "items"]);
 					})
 				);

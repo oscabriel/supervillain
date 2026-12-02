@@ -19,6 +19,7 @@ import { campaignOf, FULL, MARKET } from "../content/files.ts";
 import { DOOR_OPEN_LINE, openSampleCampaign } from "./campaign.ts";
 import { effect, must } from "./effect.ts";
 import type { Platform } from "./effect.ts";
+import { current } from "./snapshots.ts";
 
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -232,7 +233,7 @@ describe("the content watcher at a hosted table", () => {
 							leave: () => {},
 						});
 
-						expect(gm.prep?.sync?.()).toEqual({
+						expect((yield* current(gm)).sync).toEqual({
 							kind: "send",
 							label: "Sync The Drowned Market",
 							line: "/sync scene:market",
@@ -382,7 +383,7 @@ describe("the content watcher at a hosted table", () => {
 							leave: () => {},
 						});
 
-						expect(gm.contentProblems?.()).toEqual(problems);
+						expect((yield* current(gm)).contentProblems).toEqual(problems);
 
 						yield* write(dir, "scenes/market.md", MARKET);
 						yield* until(
@@ -485,11 +486,11 @@ describe("the content watcher at a hosted table", () => {
 
 						yield* until(
 							"the sync row",
-							Effect.sync(() => gm.prep?.sync?.()),
+							Effect.map(current(gm), (now) => now.sync),
 							(item) => item !== undefined
 						);
 
-						expect(gm.prep?.sync?.()).toEqual({
+						expect((yield* current(gm)).sync).toEqual({
 							kind: "send",
 							label: "Sync Brann",
 							line: "/hero brann",

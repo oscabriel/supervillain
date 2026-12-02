@@ -1,9 +1,6 @@
+import type { OpenTui } from "@effect/ui-opentui";
 import { LinearScrollAccel, MouseButton } from "@opentui/core";
-import type {
-	BoxRenderable,
-	MouseEvent,
-	ScrollAcceleration,
-} from "@opentui/core";
+import type { ScrollAcceleration } from "@opentui/core";
 import { actionLine } from "@supervillain/domain";
 
 import type { TokenAction } from "./view.ts";
@@ -232,36 +229,28 @@ export const onTitle = (
 	return w > 0 && w + 4 <= boxWidth && col >= TITLE_AT && col < TITLE_AT + w;
 };
 
-export const isLeftButton = (event: MouseEvent): boolean =>
+export const isLeftButton = (event: { readonly button: number }): boolean =>
 	MouseButton[event.button] === "LEFT";
 
-export const boxClick =
-	(
-		box: () => BoxRenderable | undefined,
-		title: () => string,
-		onTitleClick: (() => void) | undefined,
-		inside?: (col: number, row: number) => void
-	) =>
-	(event: MouseEvent): void => {
-		const b = box();
+export type BoxClick =
+	| { readonly kind: "title" }
+	| { readonly kind: "inner"; readonly col: number; readonly row: number };
 
-		if (!isLeftButton(event) || b === undefined) {
-			return;
-		}
+export const boxClickAt = (
+	rect: OpenTui.Rect,
+	title: string,
+	x: number,
+	y: number
+): BoxClick | undefined => {
+	const col = x - rect.x;
+	const row = y - rect.y;
 
-		const col = event.x - b.x;
-		const row = event.y - b.y;
+	if (row === 0) {
+		return onTitle(title, rect.width, col) ? { kind: "title" } : undefined;
+	}
 
-		if (row === 0) {
-			if (onTitle(title(), b.width, col)) {
-				onTitleClick?.();
-			}
-
-			return;
-		}
-
-		inside?.(col, row);
-	};
+	return { kind: "inner", col, row };
+};
 
 const WHEEL_LINES = 3;
 

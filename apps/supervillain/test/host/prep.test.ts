@@ -13,11 +13,12 @@ import { openSeat } from "../../src/host/Seat.ts";
 import { tableServices } from "../../src/host/services.ts";
 import type { TableServices } from "../../src/host/services.ts";
 import { TableRoom } from "../../src/host/TableRoom.ts";
-import type { PrepItem, TableView } from "../../src/table/view.ts";
+import type { PrepItem, PrepView, TableView } from "../../src/table/view.ts";
 import { openSampleCampaign, sampleCampaign } from "./campaign.ts";
-import { effect, must, waitFor } from "./effect.ts";
+import { effect, must } from "./effect.ts";
 import type { Platform } from "./effect.ts";
 import { unreachable } from "./setWorld.ts";
+import { current, eventually } from "./snapshots.ts";
 
 const alice = "key:SHA256:aliceAAAAkeyfingerprint";
 
@@ -64,8 +65,6 @@ const noted = (note: string | undefined) =>
 const items = (list: ReadonlyArray<PrepItem>) =>
 	list.map((i) => `${i.label} ${i.line}${noted(i.note)}`);
 
-type PrepView = NonNullable<ReturnType<NonNullable<TableView["prep"]>["view"]>>;
-
 const listing = (v: PrepView) => {
 	const loaded =
 		v.maps.loaded === undefined ? [] : [`${v.maps.loaded.name} (loaded)`];
@@ -78,19 +77,16 @@ const listing = (v: PrepView) => {
 	];
 };
 
-const listed = (view: TableView) => {
-	const v = view.prep?.view();
-
-	return v === undefined ? undefined : listing(v);
-};
+const listed = (view: TableView) =>
+	Effect.map(current(view), (now) =>
+		now.prep === undefined ? undefined : listing(now.prep)
+	);
 
 const listedNow = (view: TableView) =>
-	must(listed(view), "the GM's prep panel is open");
+	Effect.map(listed(view), (v) => must(v, "the GM's prep panel is open"));
 
 const reload = (view: TableView) =>
-	Effect.promise(
-		async () => await must(view.prep, "the GM has a prep panel").reload()
-	);
+	Effect.promise(async () => await view.reloadPrep());
 
 const mapFiles = (dir: string) =>
 	Effect.promise(async () => {
@@ -120,10 +116,10 @@ describe("the prep panel's lists, from the campaign", () => {
 							leave: () => {},
 						});
 
-						expect(player.prep).toBeUndefined();
-						expect(gm.prep?.view()).toBeUndefined();
+						expect(player.hasPrep).toBe(false);
+						expect((yield* current(gm)).prep).toBeUndefined();
 						expect(yield* reload(gm)).toBeUndefined();
-						expect(listed(gm)).toEqual([
+						expect(yield* listed(gm)).toEqual([
 							[
 								"heroes",
 								[
@@ -157,12 +153,15 @@ describe("the prep panel's lists, from the campaign", () => {
 						yield* runLine("gm", "/hero brann");
 						yield* runLine("gm", "/map ford");
 						yield* runLine("gm", "/add bandit-chief");
-						yield* waitFor("the panel to follow the table", () =>
-							JSON.stringify(listed(gm)).includes(
-								"Bandit Chief /add bandit-chief (×1)"
-							)
+						yield* eventually(
+							"the panel to follow the table",
+							listed(gm),
+							(v) =>
+								JSON.stringify(v).includes(
+									"Bandit Chief /add bandit-chief (×1)"
+								)
 						);
-						const now = listedNow(gm);
+						const now = yield* listedNow(gm);
 						expect(now[0]).toEqual([
 							"heroes",
 							["Ilsa /hero ilsa", "Kesh /hero kesh", "Wren /hero wren"],
@@ -216,9 +215,11 @@ describe("the prep panel's lists, from the campaign", () => {
 								"name: [unclosed\n"
 							);
 						});
-						expect(listedNow(gm)[0]?.[1]).not.toContain("Tor /hero tor");
+						expect((yield* listedNow(gm))[0]?.[1]).not.toContain(
+							"Tor /hero tor"
+						);
 						yield* reload(gm);
-						expect(listedNow(gm)[0]?.[1]).toEqual([
+						expect((yield* listedNow(gm))[0]?.[1]).toEqual([
 							"Brann /hero brann",
 							"broken /hero broken",
 							"Ilsa /hero ilsa",
@@ -252,7 +253,7 @@ describe("the prep panel's lists, from the campaign", () => {
 						});
 
 						yield* reload(gm);
-						expect(listed(gm)).toEqual([
+						expect(yield* listed(gm)).toEqual([
 							["fighters", ["Recruit /recruit ", "Foe /foe "]],
 							[
 								"maps",
@@ -457,13 +458,16 @@ describe("/map new: a generated map, written into maps/ and loaded", () => {
 
 						yield* reload(gm);
 						yield* runLine("gm", "/map new keep 42");
-						yield* waitFor(
+						yield* eventually(
 							"the panel to load it",
-							() => gm.prep?.view()?.maps.loaded?.again === "/map new keep"
+							current(gm),
+							(now) => now.prep?.maps.loaded?.again === "/map new keep"
 						);
 						yield* runLine("gm", "/map new keep 43");
-						yield* waitFor("the panel to read maps/ again", () =>
-							JSON.stringify(listed(gm)).includes("/map keep-42")
+						yield* eventually(
+							"the panel to read maps/ again",
+							listed(gm),
+							(v) => JSON.stringify(v).includes("/map keep-42")
 						);
 					})
 				);
@@ -496,7 +500,7 @@ describe("the prep panel's maps", () => {
 						});
 
 						yield* reload(gm);
-						expect(listedNow(gm)[2]).toEqual([
+						expect((yield* listedNow(gm))[2]).toEqual([
 							"maps",
 							[
 								"The Ford Road /map ford-road",

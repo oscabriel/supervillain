@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { Renderer } from "@effect/ui";
+import { OpenTui } from "@effect/ui-opentui";
 import { TextAttributes } from "@opentui/core";
-import { testRender } from "@opentui/solid";
+import { Predicate, Schema } from "effect";
 
-import { Band } from "../../src/table/Band.tsx";
+import { Band } from "../../src/table/BandPane.ts";
+import type { BandData } from "../../src/table/BandPane.ts";
+import { opaque } from "../../src/table/schemas.ts";
 import type { CombatView } from "../../src/table/view.ts";
 import { must } from "../game/must.ts";
 import {
@@ -23,15 +27,46 @@ import {
 	vex,
 } from "./combat.ts";
 import { alice, gm } from "./fakeView.ts";
+import { mount as mountHarness } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+type Setup = Harness;
 
 let setup: Setup | undefined;
 
-afterEach(() => {
-	setup?.renderer.destroy();
+afterEach(async () => {
+	await setup?.close();
 	setup = undefined;
 });
+
+const isBandData = (u: unknown): u is BandData =>
+	Predicate.isObject(u) && "me" in u && "present" in u && "maxHeight" in u;
+
+const BandHost = OpenTui.component({
+	name: "BandHost",
+	props: Schema.Struct({ data: opaque("BandData", isBandData) }),
+	model: Schema.Struct({}),
+	message: Schema.Never,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) => Band(h, h.props.data),
+});
+
+const mountBand = async (
+	data: (width: number) => BandData,
+	width: number,
+	height: number
+) => {
+	await setup?.close();
+	setup = await mountHarness(
+		(size) => (root) =>
+			Renderer.mount(BandHost, { data: data(size.width) }, root),
+		{ width, height }
+	);
+
+	return setup;
+};
 
 const mount = async (
 	combat: CombatView | undefined,
@@ -39,23 +74,19 @@ const mount = async (
 	height: number,
 	maxHeight = Math.floor(height / 2),
 	heroesWhole = false
-) => {
-	setup = await testRender(
-		() => (
-			<Band
-				me={alice.actor}
-				present={[gm, alice]}
-				combat={combat}
-				maxHeight={maxHeight}
-				heroesWhole={heroesWhole}
-			/>
-		),
-		{ width, height }
+) =>
+	await mountBand(
+		(w) => ({
+			me: alice.actor,
+			present: [gm, alice],
+			combat,
+			width: w,
+			maxHeight,
+			heroesWhole,
+		}),
+		width,
+		height
 	);
-	await setup.renderOnce();
-
-	return setup;
-};
 
 const bandRows = (t: Setup): ReadonlyArray<string> => {
 	const rows = t
@@ -91,7 +122,6 @@ describe("in combat", () => {
 
 		const t = await mount(fight([{ ...vex, acting: false }, theirs]), 100, 30);
 		expect(bandRows(t)[0]).toContain("round 2 · Brakka's turn · Malice 5");
-		setup?.renderer.destroy();
 		const u = await mount(fight([{ ...vex, acting: false }, brakka]), 100, 30);
 		expect(bandRows(u)[0]).toContain("round 2 · director next · Malice 5");
 	});
@@ -196,7 +226,7 @@ describe("in combat", () => {
 
 	test("the seat's own hero is highlighted: bold, on its own background", async () => {
 		const t = await mount(fight(party), 100, 30);
-		const spans = t.captureSpans().lines.flatMap((l) => l.spans);
+		const spans = t.setup.captureSpans().lines.flatMap((l) => l.spans);
 		const mine = spans.find((s) => s.text.startsWith("Vex"));
 		const other = spans.find((s) => s.text.startsWith("Brakka"));
 		expect(mine).toBeDefined();
@@ -587,22 +617,20 @@ describe("a full fight in a small band", () => {
 });
 
 const bandWith = async (joinNote?: string) => {
-	setup?.renderer.destroy();
-	setup = await testRender(
-		() => (
-			<Band
-				me={gm.actor}
-				present={[gm]}
-				joinHint="ssh -p 2222 den@relay.example"
-				joinNote={joinNote}
-				maxHeight={10}
-			/>
-		),
-		{ width: 100, height: 30 }
+	const t = await mountBand(
+		(w) => ({
+			me: gm.actor,
+			present: [gm],
+			joinHint: "ssh -p 2222 den@relay.example",
+			joinNote,
+			width: w,
+			maxHeight: 10,
+		}),
+		100,
+		30
 	);
-	await setup.renderOnce();
 
-	return bandRows(setup).join("\n");
+	return bandRows(t).join("\n");
 };
 
 describe("outside combat", () => {

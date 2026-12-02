@@ -38,7 +38,7 @@ Bun 1.4.5 workspaces (pinned versions in root `package.json` `workspaces.catalog
 
 - **Rules are pure.** `packages/domain` depends only on `effect` and `@alchemy.run/domain`: no Effect runtime, I/O, clock, or `Math.random` in rules.
 - **Effect 4 runs the host edge:** the log file, single writer, HTTP client, sessions and their lifetimes, as `Context.Service` classes with layers. Effect's own agent guide ships at `packages/domain/node_modules/effect/AGENTS.md`.
-- **The table** is Solid on OpenTUI 0.9.7: one App for the GM's terminal and every SSH seat. It sees only `TableView` in `apps/supervillain/src/table/view.ts`, never the room, the log, or Effect.
+- **The table** is `@effect/ui` on `@effect/ui-opentui` + OpenTUI 0.9.9: one App for the GM's terminal and every SSH seat. It sees only `TableView` in `apps/supervillain/src/table/view.ts`, never the room, the log, or host I/O.
 
 Packages:
 
@@ -47,7 +47,7 @@ Packages:
 - `packages/ssh`: our SSH server and client on `ssh2@1.17.0` with `patches/ssh2@1.17.0.patch` adding `mlkem768x25519-sha256` via `@noble/post-quantum` and an `env` option on `Client.subsys`. Key auth (strict `Object.is(key.verify(...), true)`) and keyless guests, per-session Effect scopes, raw mode for the relay, `relaySubsystems` (pinned relays only) and actor-bearing `subsystems` (a relayed one needs `SV_ACTOR`), outbound `attach()` + `connectClient()`, and stranger bounds (per-address and global connection/session caps, session/connect rate limits, login and idle timeouts, keepalives, rekey caps, 4 MiB socket/channel backpressure caps).
 - `apps/supervillain`: the one binary (`src/main.ts`, `effect/cli`):
   - `content/`: `campaign.yaml` (`rules: draw-steel | set-world | pf2e | freeform`, or `rules` in `table.md`), typed Markdown (`markdown.ts` frontmatter and GM-note splitting, `prose.ts`, `frontmatter.ts` Schemas, `kinds.ts`, `ContentIndex.ts` `loadIndex`, `validate.ts` `crossCheck` and `validateCampaign`, `cards.ts` player-safe cards and freeform sheets, `jsonSchema.ts` for `supervillain schema`), hero/PC/monster/map YAML loaders on Effect `FileSystem`/`Path`, `CampaignContent` catalog, Steel Compendium bestiary import, Pathbuilder JSON import, seeded map generator (`mapgen.ts`, `newMap.ts`), and `newCampaign.ts` (`makeCampaign` and the embedded `examplePath`, shared by `new` and the launcher).
-  - `table/`: Solid + OpenTUI 0.9.7 UI (`view.ts`, `keep.ts`, `panels.ts`, `band.ts`, text `MapPane.tsx`, kitty-graphics `PictureMap.tsx` with MEKMODE `atlas/`, `mouse.ts`, and GM `Prep.tsx`).
+  - `table/`: `@effect/ui` + `@effect/ui-opentui` UI (`view.ts`, `keep.ts`, `panels.ts`, `band.ts`, `terminal.ts`, `imageMount.ts`, `App.ts`, `TablePanes.ts`, text `MapPane.ts`, kitty-graphics `PictureMap.ts` with MEKMODE `atlas/`, `mouse.ts`, and GM `PrepPane.ts`).
   - `host/`: Effect edge (`TableRoom`, `Presence`, `Knocks` for knocks and invites, `GmKey`, `SetWorld` on `HttpClient`, `AutoFoes` for set.world `/auto foes`, `tableServices` and the in-memory `sandboxServices` (`memoryPorts.ts`), `line.ts`, `Seat` with the knock seat, `TableServer` (also serving `mcp-1@supervillain.sh`), `lobby.ts`, `RelayLink` with synchronous `relay_known` pinning, `LocalSeat`, and `check`).
   - `mcp/`: agents on Effect's `effect/ai/McpServer` (ADR 0020): `session.ts` (`mcpSession`, a fresh `McpServer.layerStdio` per session), `stdio.ts` (`duplexStdio`), `schema.ts` (tool JSON Schemas from command classes), `tools.ts`, `resources.ts`, `view.ts` (player-safe and GM state), `socket.ts` (`McpSocket`, `mcp.sock`), `bridge.ts` (`supervillain mcp`), and `gmKeys.ts`.
   - `relay/`: `supervillain relay` (`protocol.ts` v2 with `parseAddress` and the `knows-1@supervillain.sh` lobby MAC, `handles.ts`, `pairings.ts`, the four-tab `lobby/` (`frame.ts`, `keys.ts`, `create.ts`, `osc52.ts`), `sandbox.ts` for Try a Table, and `server.ts`, which also routes players' `mcp-1@supervillain.sh` agents).
@@ -65,7 +65,7 @@ Packages:
 - `bun run fmt` — format with `oxfmt`
 - `bun run check` — `oxfmt --check`, `oxlint --disable-nested-config`, `comments.ts check`, and `tsc -b`
 - `bun run build` — `tsc -b` across the workspace
-- `bun test` / `bun run test` — run all tests from the repo root (`bun run test` runs `bun test --parallel`; preloads Solid JSX transform via `bunfig.toml`)
+- `bun test` / `bun run test` — run all tests from the repo root (`bun run test` runs `bun test --parallel`)
 - `bun supervillain host` — run the CLI from source
 - `bun supervillain mcp <campaign-dir>` — connect an MCP agent's stdio to a table open on this machine, as its GM
 - `bun --filter @supervillain/site build` — build and prerender the static site
@@ -80,6 +80,6 @@ CI/CD triggers:
 ## References
 
 - Old prototype: `~/Developer/projects/supervillain-old`. Read-only, lessons only, never code.
-- OpenTUI source (API truth, never guess): `~/Developer/clones/github.com/anomalyco/opentui`. Read v0.9.7 with `git -C <clone> show v0.9.7:<path>`.
+- OpenTUI source (API truth, never guess): `~/Developer/clones/github.com/anomalyco/opentui`. Read v0.9.9 with `git -C <clone> show v0.9.9:<path>`.
 - Effect source: `~/Developer/clones/github.com/Effect-TS/effect`.
 - Issues: GitHub (oscabriel/supervillain) via `gh`. External PRs are not a request surface.

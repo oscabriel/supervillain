@@ -17,9 +17,9 @@ const TABLE = [
 	"**",
 	"!@opentui/core",
 	"!@opentui/core/**",
-	"!@opentui/solid",
-	"!solid-js",
-	"!solid-js/**",
+	"!@effect/ui",
+	"!@effect/ui-opentui",
+	"!effect",
 	"!node:zlib",
 	"!@supervillain/domain",
 	"!@supervillain/domain/**",
@@ -27,7 +27,7 @@ const TABLE = [
 ];
 
 const TABLE_VIEW =
-	"The table sees only its TableView and the game's projections: never the room, the log or Effect.";
+	"The table sees only its TableView, the game's projections and its Effect UI components: never the host, the room, the log or I/O.";
 
 const restrict = (
 	group: ReadonlyArray<string>,
@@ -159,6 +159,16 @@ export default defineConfig({
 			},
 		},
 		{
+			files: [
+				"apps/supervillain/src/table/**",
+				"apps/supervillain/src/host/Seat.ts",
+				"apps/supervillain/test/table/**",
+			],
+			rules: {
+				"effecttsgo/experimental-api-usage": "off",
+			},
+		},
+		{
 			files: ["packages/domain/src/*.ts"],
 			rules: {
 				"no-restricted-imports": restrict(DOMAIN, PURE_DOMAIN),
@@ -183,10 +193,7 @@ export default defineConfig({
 			},
 		},
 		{
-			files: [
-				"apps/supervillain/src/table/*.ts",
-				"apps/supervillain/src/table/*.tsx",
-			],
+			files: ["apps/supervillain/src/table/*.ts"],
 			rules: {
 				"no-restricted-imports": restrict(TABLE, TABLE_VIEW),
 			},

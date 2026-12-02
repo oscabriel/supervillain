@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { TextRenderable } from "@opentui/core";
 import type { Renderable } from "@opentui/core";
-import { testRender } from "@opentui/solid";
 import {
 	actionsOf,
 	bandOf,
@@ -16,9 +15,7 @@ import {
 	when,
 } from "@supervillain/domain";
 import type { PrepCatalog, PrepItem, PrepView } from "@supervillain/domain";
-import { createSignal } from "solid-js";
 
-import { App } from "../../src/table/App.tsx";
 import { DINGS_ATLAS } from "../../src/table/atlas/dings.ts";
 import {
 	emptyLine,
@@ -45,6 +42,8 @@ import { inOrder, times } from "../game/sequence.ts";
 import { ALICE, Table, fixedDice } from "../game/table.ts";
 import { character } from "../setWorld/harness.ts";
 import { fakeView, line } from "./fakeView.ts";
+import { mountApp } from "./harness.ts";
+import type { Harness, HarnessOptions } from "./harness.ts";
 
 const CATALOG: PrepCatalog = {
 	heroes: [
@@ -123,14 +122,31 @@ const outline = (view: PrepView) => ({
 	start: "line" in view.start ? view.start.line : view.start.note,
 });
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+const opened: Array<Harness> = [];
 
-let setup: Setup | undefined;
-
-afterEach(() => {
-	setup?.renderer.destroy();
-	setup = undefined;
+afterEach(async () => {
+	await Promise.all(
+		opened.splice(0).map(async (h) => {
+			await h.close();
+		})
+	);
 });
+
+const open = async (
+	fake: ReturnType<typeof fakeView>,
+	options: HarnessOptions
+): Promise<Harness> => {
+	const shown = await mountApp(fake.view, { autoFocus: false, ...options });
+
+	opened.push(shown);
+
+	return shown;
+};
+
+const shut = async (t: Harness) => {
+	opened.splice(opened.indexOf(t), 1);
+	await t.close();
+};
 
 const rowsOf = (frame: string) => {
 	const rows = frame.split("\n").map((r) => r.trimEnd());
@@ -142,7 +158,7 @@ const rowsOf = (frame: string) => {
 	return rows;
 };
 
-const where = (t: Setup, text: string, from = 0) => {
+const where = (t: Harness, text: string, from = 0) => {
 	const rows = t.captureCharFrame().split("\n");
 
 	for (let row = from; row < rows.length; row += 1) {
@@ -156,20 +172,19 @@ const where = (t: Setup, text: string, from = 0) => {
 	throw new Error(`'${text}' isn't on screen:\n${t.captureCharFrame()}`);
 };
 
-const settle = async (t: Setup) => {
+const settle = async (t: Harness) => {
 	await Bun.sleep(1);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
-const click = async (t: Setup, col: number, row: number) => {
+const click = async (t: Harness, col: number, row: number) => {
 	await t.mockMouse.click(col, row, undefined, { delayMs: 0 });
 
 	return await settle(t);
 };
 
-const panelAt = (t: Setup) => {
+const panelAt = (t: Harness) => {
 	const at = where(t, "┌─ ⁵ GM prep");
 
 	return { row: at.row, col: at.col };
@@ -180,7 +195,7 @@ interface At {
 	readonly row: number;
 }
 
-const inPrep = (t: Setup, text: string, after?: string): At => {
+const inPrep = (t: Harness, text: string, after?: string): At => {
 	const panel = panelAt(t);
 	const rows = t.captureCharFrame().split("\n");
 
@@ -201,13 +216,13 @@ const inPrep = (t: Setup, text: string, after?: string): At => {
 	);
 };
 
-const clickInPrep = async (t: Setup, text: string, after?: string) => {
+const clickInPrep = async (t: Harness, text: string, after?: string) => {
 	const at = inPrep(t, text, after);
 
 	return await click(t, at.col, at.row);
 };
 
-const clickSquare = async (t: Setup, square: string) => {
+const clickSquare = async (t: Harness, square: string) => {
 	const letters = where(t, "a b c");
 	const x = (square.codePointAt(0) ?? 97) - 97;
 	const y = Number(square.slice(1)) - 1;
@@ -218,7 +233,7 @@ const clickSquare = async (t: Setup, square: string) => {
 const exactly = (row: string) =>
 	new RegExp(`^${row.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&")}$`, "u");
 
-const panelRows = (t: Setup) => {
+const panelRows = (t: Harness) => {
 	const panel = panelAt(t);
 
 	return rowsOf(t.captureCharFrame())
@@ -240,8 +255,6 @@ const seat = async (
 	reply?: (line: string) => string | undefined | Promise<string | undefined>,
 	width = 80
 ) => {
-	const [version, setVersion] = createSignal(0);
-
 	const fake = fakeView({
 		...ifDefined(reply, (value) => ({ reply: value })),
 		me: actor,
@@ -249,29 +262,17 @@ const seat = async (
 		feed: [line(1, "Oscar", "welcome to the yard")],
 		combat: bandOf(t.state, actor, ruleset) ?? null,
 		map: mapOf(t.state, actor, ruleset) ?? null,
-		actions: (id) => {
-			version();
-
-			return actionsOf(t.state, actor, ruleset, id);
-		},
+		actions: (id) => actionsOf(t.state, actor, ruleset, id),
 		...when(actor === GM, () => ({ prep: prepOf(t.state, CATALOG, ruleset) })),
 	});
 
-	setup = await testRender(() => <App view={fake.view} />, {
-		width,
-		height,
-		exitOnCtrlC: false,
-		autoFocus: false,
-	});
-	await setup.renderOnce();
-	const shown = setup;
+	const shown = await open(fake, { width, height });
 
 	const run = async (...args: Parameters<Table["run"]>) => {
 		t.run(...args);
 		fake.setCombat(bandOf(t.state, actor, ruleset));
 		fake.setMap(mapOf(t.state, actor, ruleset));
 		fake.setPrep(prepOf(t.state, CATALOG, ruleset));
-		setVersion(version() + 1);
 
 		return await settle(shown);
 	};
@@ -279,14 +280,14 @@ const seat = async (
 	return { fake, t: shown, run };
 };
 
-const escape = async (t: Setup) => {
+const escape = async (t: Harness) => {
 	t.mockInput.pressEscape();
 	await Bun.sleep(40);
 
 	return await settle(t);
 };
 
-const scrollPrep = async (t: Setup, notches: number) => {
+const scrollPrep = async (t: Harness, notches: number) => {
 	const at = panelAt(t);
 
 	await times(notches, async () => {
@@ -296,7 +297,7 @@ const scrollPrep = async (t: Setup, notches: number) => {
 	return await settle(t);
 };
 
-const typeLine = async (t: Setup, text: string) => {
+const typeLine = async (t: Harness, text: string) => {
 	await t.mockInput.typeText(text);
 	t.mockInput.pressEnter();
 
@@ -653,7 +654,8 @@ describe("the prep panel at the GM's seat", () => {
 
 	test("a player's seat has none: Alt+5 and /prep are answered politely, and nothing is sent", async () => {
 		const { fake, t } = await seat(drawSteelTable(), ALICE, "draw-steel");
-		expect(fake.view.prep).toBeUndefined();
+		expect(fake.view.hasPrep).toBe(false);
+		expect(fake.snapshot().prep).toBeUndefined();
 		expect(rowsOf(t.captureCharFrame()).at(-2)).not.toContain("prep");
 		t.mockInput.pressKey("5", { meta: true });
 		expect(await settle(t)).toContain(PREP_IS_GMS);
@@ -665,13 +667,8 @@ describe("the prep panel at the GM's seat", () => {
 
 	test("a monster's count changing draws its row again, and only its row", async () => {
 		const fake = fakeView({ me: GM, prep: prep() });
-		setup = await testRender(() => <App view={fake.view} />, {
-			width: 80,
-			height: 24,
-			exitOnCtrlC: false,
-			autoFocus: false,
-		});
-		expect(await typeLine(setup, "/prep")).toContain("Bandit 3");
+		const t = await open(fake, { width: 80, height: 24 });
+		expect(await typeLine(t, "/prep")).toContain("Bandit 3");
 
 		const texts = (text: string) => {
 			const found: Array<Renderable> = [];
@@ -686,15 +683,15 @@ describe("the prep panel at the GM's seat", () => {
 				}
 			};
 
-			walk(must(setup).renderer.root);
+			walk(t.setup.renderer.root);
 
 			return found;
 		};
 
 		const [two] = texts("Bandit 2");
 		expect(two).toBeDefined();
-		fake.setPrep(kept(must(fake.view.prep).view(), prep("×2")));
-		expect(await settle(setup)).toContain("×2");
+		fake.setPrep(kept(must(fake.snapshot().prep), prep("×2")));
+		expect(await settle(t)).toContain("×2");
 		expect(texts("Bandit 2")).toEqual([must(two)]);
 		expect(must(two).isDestroyed).toBe(false);
 	});
@@ -706,15 +703,8 @@ describe("the prep panel at the GM's seat", () => {
 			prepProblem: "can't list heroes/: EACCES",
 		});
 
-		setup = await testRender(() => <App view={fake.view} />, {
-			width: 80,
-			height: 24,
-			exitOnCtrlC: false,
-			autoFocus: false,
-		});
-		expect(await typeLine(setup, "/prep")).toContain(
-			"can't list heroes/: EACCES"
-		);
+		const t = await open(fake, { width: 80, height: 24 });
+		expect(await typeLine(t, "/prep")).toContain("can't list heroes/: EACCES");
 	});
 
 	test("a folder that never read leaves the panel hidden: the hint row and the all-hidden line say so", async () => {
@@ -724,13 +714,7 @@ describe("the prep panel at the GM's seat", () => {
 			prepProblem: "can't list heroes/: EACCES",
 		});
 
-		setup = await testRender(() => <App view={fake.view} />, {
-			width: 80,
-			height: 24,
-			exitOnCtrlC: false,
-			autoFocus: false,
-		});
-		const t = setup;
+		const t = await open(fake, { width: 80, height: 24 });
 		await typeLine(t, "/prep");
 		let hint = rowsOf(await escape(t)).at(-2);
 		expect(hint).not.toContain("click to send");
@@ -934,9 +918,9 @@ describe("the prep panel at the GM's seat", () => {
 			await clickInPrep(t, "Goblin Warr", "monsters");
 		});
 
-		t.resize(70, 18);
+		await t.resize(70, 18);
 		await settle(t);
-		t.resize(80, 40);
+		await t.resize(80, 40);
 		await settle(t);
 		expect(await settle(t)).not.toContain("+2");
 
@@ -1062,7 +1046,7 @@ describe("the prep panel at the GM's seat", () => {
 	});
 });
 
-const hintRow = (t: Setup) => rowsOf(t.captureCharFrame()).at(-2) ?? "";
+const hintRow = (t: Harness) => rowsOf(t.captureCharFrame()).at(-2) ?? "";
 
 describe("what an empty table says, by ruleset", () => {
 	for (const ruleset of ["draw-steel", "set-world"] as const) {
@@ -1188,8 +1172,7 @@ describe("the prep panel at 80x24", () => {
 				expect(prepTop).toBe(must(bottoms[0]) + 1);
 				expect(rows[must(tops[2]) - 1]).toMatch(/┘└─+┘$/u);
 				expect(rows.at(-1)).toStartWith(" > ");
-				setup?.renderer.destroy();
-				setup = undefined;
+				await shut(t);
 			}
 		);
 	});

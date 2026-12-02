@@ -6,10 +6,6 @@ import type { BunPlugin } from "bun";
 import { parseBuildArgs } from "./targets.ts";
 import type { BuildArgs, Target } from "./targets.ts";
 
-interface SolidPluginModule {
-	readonly createSolidTransformPlugin: () => BunPlugin;
-}
-
 interface PackageJson {
 	readonly version: string;
 }
@@ -26,65 +22,12 @@ const isText = (value: unknown): value is string => String(value) === value;
 
 const isRecord = (value: unknown): value is object => Object(value) === value;
 
-const isCallable = (value: unknown): value is object =>
-	Object.prototype.toString.call(value).endsWith("Function]");
-
-const isSolidPluginModule = (value: unknown): value is SolidPluginModule =>
-	isRecord(value) &&
-	"createSolidTransformPlugin" in value &&
-	isCallable(value.createSolidTransformPlugin);
-
-const isBunPlugin = (value: unknown): value is BunPlugin =>
-	isRecord(value) &&
-	"name" in value &&
-	isText(value.name) &&
-	"setup" in value &&
-	isCallable(value.setup);
-
 const isPackageJson = (value: unknown): value is PackageJson =>
 	isRecord(value) && "version" in value && isText(value.version);
-
-const solidPluginModule: unknown = await import(
-	Bun.resolveSync("@opentui/solid/bun-plugin", app)
-);
-
-if (!isSolidPluginModule(solidPluginModule)) {
-	throw new Error(
-		"@opentui/solid/bun-plugin has no createSolidTransformPlugin"
-	);
-}
-
-const { createSolidTransformPlugin } = solidPluginModule;
-
-const solidPlugin = (): BunPlugin => {
-	const plugin = createSolidTransformPlugin();
-
-	if (!isBunPlugin(plugin)) {
-		throw new Error(
-			"@opentui/solid/bun-plugin's createSolidTransformPlugin made no Bun plugin"
-		);
-	}
-
-	return plugin;
-};
 
 const coreDir = path.dirname(
 	Bun.resolveSync("@opentui/core/package.json", app)
 );
-
-const noPreload: BunPlugin = {
-	name: "supervillain-no-runtime-preload",
-	setup(build) {
-		build.onResolve({ filter: /^@opentui\/solid\/preload$/u }, () => ({
-			path: "solid-preload",
-			namespace: "supervillain-empty",
-		}));
-		build.onLoad({ filter: /.*/u, namespace: "supervillain-empty" }, () => ({
-			contents: "export {};",
-			loader: "js",
-		}));
-	},
-};
 
 const onlyNative = (t: Target): BunPlugin => ({
 	name: "supervillain-only-target-native",
@@ -156,7 +99,7 @@ const build = async (t: Target, outdir: string, version: string) => {
 
 	const result = await Bun.build({
 		entrypoints: [entry],
-		plugins: [noPreload, noSsh2Addons, onlyNative(t), solidPlugin()],
+		plugins: [noSsh2Addons, onlyNative(t)],
 		minify: true,
 		sourcemap: "none",
 		define: defines(t, version),

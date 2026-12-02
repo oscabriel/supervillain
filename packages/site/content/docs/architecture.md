@@ -66,7 +66,7 @@ Visibility is enforced strictly on the host when projecting `TableView` and MCP 
 
 ## One UI app for every seat
 
-The table UI is a single Solid app on OpenTUI rendering a pure, read-only `TableView`. It switches cleanly between the Campaign Stage (party strip, active scene, pinned cards, trackers, recap, Codex) and the tactical Battlemap (combat band plus text or kitty-graphics MEKMODE pixel tiles). Clicks never mutate state directly: they submit the exact slash command typing would send.
+The table UI is a single `@effect/ui` app on `@effect/ui-opentui` and OpenTUI rendering a read-only `TableView`. It switches cleanly between the Campaign Stage (party strip, active scene, pinned cards, trackers, recap, Codex) and the tactical Battlemap (combat band plus text or kitty-graphics MEKMODE pixel tiles). Clicks never mutate state directly: they submit the exact slash command typing would send.
 
 ## The relay and lobby
 

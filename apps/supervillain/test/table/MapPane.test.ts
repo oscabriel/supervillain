@@ -1,52 +1,121 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { Renderer, Subscription, UiSchema } from "@effect/ui";
+import { OpenTui } from "@effect/ui-opentui";
 import { RGBA, TextAttributes } from "@opentui/core";
-import { testRender } from "@opentui/solid";
 import { charsOf, columnLabel } from "@supervillain/domain";
-import { createSignal } from "solid-js";
+import { Effect, Schema, Stream, SubscriptionRef } from "effect";
 
+import { MapViewSchema } from "../../src/table/imageMount.ts";
 import { focusOf, mapLayout, tokenAt } from "../../src/table/map.ts";
 import type { Focus } from "../../src/table/map.ts";
-import { MapPane } from "../../src/table/MapPane.tsx";
+import { MapPane } from "../../src/table/MapPane.ts";
+import { FocusSchema, opaque } from "../../src/table/schemas.ts";
 import { color } from "../../src/table/theme.ts";
 import type { MapView } from "../../src/table/view.ts";
 import { must } from "../game/must.ts";
 import { hasAttribute } from "./combat.ts";
+import { mount as mountHarness } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 import { ford, hall, lair, token } from "./maps.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+type Setup = Harness;
 
 let setup: Setup | undefined;
 
-afterEach(() => {
-	setup?.renderer.destroy();
+afterEach(async () => {
+	await setup?.close();
 	setup = undefined;
 });
 
-const mount = async (
-	map: () => MapView,
+const isMapStream = (u: unknown): u is Stream.Stream<MapView> =>
+	Stream.isStream(u);
+
+const MapStreamSchema = opaque("MapStream", isMapStream);
+
+const MapHostMessage = UiSchema.TaggedEnum({
+	ChangedMap: { map: MapViewSchema },
+});
+
+const MapHost = OpenTui.component({
+	name: "MapHost",
+	props: Schema.Struct({
+		first: MapViewSchema,
+		maps: MapStreamSchema,
+		width: Schema.Finite,
+		height: Schema.Finite,
+		focus: Schema.UndefinedOr(FocusSchema),
+	}),
+	model: Schema.Struct({ map: MapViewSchema }),
+	message: MapHostMessage,
+}).make({
+	init: ($) => ({ map: $.props.first }),
+	update: {
+		ChangedMap: ($, { map }) => $.evolve({ map }),
+	},
+	subscriptions: ({ props }) => [
+		Subscription.make(
+			"maps",
+			props.maps.pipe(Stream.map((map) => MapHostMessage.ChangedMap({ map })))
+		),
+	],
+	view: (h, model) =>
+		MapPane(h, {
+			map: model.map,
+			height: h.props.height,
+			width: h.props.width,
+			focus: h.props.focus,
+		}),
+});
+
+const mapRef = (map: MapView) => Effect.runSync(SubscriptionRef.make(map));
+
+const setMap = (
+	ref: SubscriptionRef.SubscriptionRef<MapView>,
+	map: MapView
+): void => {
+	Effect.runSync(SubscriptionRef.set(ref, map));
+};
+
+const mountRef = async (
+	ref: SubscriptionRef.SubscriptionRef<MapView>,
 	width: number,
 	height: number,
 	focus?: Focus
 ) => {
-	setup = await testRender(
-		() => <MapPane map={map()} height={height} focus={focus} />,
-		{
-			width,
-			height: height + 2,
-		}
+	setup = await mountHarness(
+		() => (root) =>
+			Renderer.mount(
+				MapHost,
+				{
+					first: SubscriptionRef.getUnsafe(ref),
+					maps: SubscriptionRef.changes(ref),
+					width,
+					height,
+					focus,
+				},
+				root
+			),
+		{ width, height: height + 2 }
 	);
-	await setup.renderOnce();
 
 	return setup;
 };
+
+const mount = async (
+	map: MapView,
+	width: number,
+	height: number,
+	focus?: Focus
+) => await mountRef(mapRef(map), width, height, focus);
 
 const paneRows = (t: Setup, height: number) =>
 	t.captureCharFrame().split("\n").slice(0, height);
 
 const inside = (row: string) => charsOf(row).slice(2, -2).join("").trimEnd();
 
-const spansOf = (t: Setup) => t.captureSpans().lines.flatMap((l) => l.spans);
+const spansOf = (t: Setup) =>
+	t.setup.captureSpans().lines.flatMap((l) => l.spans);
 
 const hex = (c: string) => RGBA.fromHex(c);
 
@@ -69,7 +138,7 @@ describe("column names, as in c5", () => {
 
 describe("a small map", () => {
 	test("fits and is centred: two columns a square, column letters on top, row numbers left", async () => {
-		const t = await mount(() => ford, 40, 7);
+		const t = await mount(ford, 40, 7);
 		const rows = paneRows(t, 7);
 		expect(rows[0]).toContain("map · Ford crossing");
 		const pad = " ".repeat(11);
@@ -84,14 +153,14 @@ describe("a small map", () => {
 	});
 
 	test("a dead token is an x, and the creature's letter is gone", async () => {
-		const t = await mount(() => ford, 40, 7);
+		const t = await mount(ford, 40, 7);
 		const frame = t.captureCharFrame();
 		expect(frame).not.toContain("O");
 		expect(inside(must(paneRows(t, 7)[5]))).toEndWith("x");
 	});
 
 	test("tokens in role colours, the seat's own in its own; terrain never shares them", async () => {
-		const t = await mount(() => ford, 40, 7);
+		const t = await mount(ford, 40, 7);
 		const spans = spansOf(t);
 		const vex = spans.find((s) => s.text.trim() === "V");
 		const goblin = spans.find((s) => s.text.trim() === "g1");
@@ -124,13 +193,13 @@ describe("a small map", () => {
 			],
 		};
 
-		const t = await mount(() => map, 40, 7);
+		const t = await mount(map, 40, 7);
 		const brakka = spansOf(t).find((s) => s.text.trim() === "B");
 		expect(brakka?.fg.equals(hex(color.heroes))).toBe(true);
 	});
 
 	test("the acting token is underlined and bold, so colour isn't the only sign", async () => {
-		const t = await mount(() => ford, 40, 7);
+		const t = await mount(ford, 40, 7);
 		const spans = spansOf(t);
 		const vex = spans.find((s) => s.text.trim() === "V");
 		const goblin = spans.find((s) => s.text.trim() === "g1");
@@ -142,7 +211,7 @@ describe("a small map", () => {
 	});
 
 	test("reachable squares are tinted, and their dot is a bigger one", async () => {
-		const t = await mount(() => ford, 40, 7);
+		const t = await mount(ford, 40, 7);
 		const spans = spansOf(t);
 		const reach = spans.filter((s) => s.text.includes("•"));
 		const floor = spans.filter((s) => s.text.includes("·"));
@@ -158,7 +227,7 @@ describe("a small map", () => {
 	});
 
 	test("with room to spare it is centred up and down too", async () => {
-		const t = await mount(() => ford, 40, 11);
+		const t = await mount(ford, 40, 11);
 		const rows = paneRows(t, 11).map(inside);
 		expect(rows[1]).toBe("");
 		expect(rows[2]).toBe("");
@@ -176,7 +245,7 @@ const squares = (n: number, marks: Readonly<Record<number, string>> = {}) =>
 
 describe("a map bigger than the pane", () => {
 	test("follows the acting token, with arrows at the edges toward the tokens out of view", async () => {
-		const t = await mount(() => hall(), 50, 12);
+		const t = await mount(hall(), 50, 12);
 		const rows = paneRows(t, 12).map(inside);
 		expect(rows[1]).toBe(`${" ".repeat(17)}a a a a a a a a a a a a a a`);
 		expect(rows[2]).toBe("     u v w x y z a b c d e f g h i j k l m n");
@@ -187,17 +256,17 @@ describe("a map bigger than the pane", () => {
 	});
 
 	test("the bottom border names the tokens out of view, arrow first; the dead get none", async () => {
-		const t = await mount(() => hall(), 50, 12);
+		const t = await mount(hall(), 50, 12);
 		const bottom = must(paneRows(t, 12)[11]);
 		expect(bottom).toContain(" ↖B ▴g ◂O ");
 		expect(bottom).not.toContain("s");
 	});
 
 	test("pans when the turn passes to another token", async () => {
-		const [map, setMap] = createSignal(hall());
-		const t = await mount(map, 50, 12);
-		setMap(hall({ acting: "brakka" }));
-		await t.renderOnce();
+		const map = mapRef(hall());
+		const t = await mountRef(map, 50, 12);
+		setMap(map, hall({ acting: "brakka" }));
+		await t.settle();
 		const rows = paneRows(t, 12).map(inside);
 		expect(rows[1]).toBe("   a b c d e f g h i j k l m n o p q r s t");
 		expect(rows[2]).toBe(` 1 x ${floor(19)}`);
@@ -209,7 +278,7 @@ describe("a map bigger than the pane", () => {
 	});
 
 	test("in the fewest rows the App gives it, the edge rows give way and nothing spills", async () => {
-		const t = await mount(() => hall(), 50, 5);
+		const t = await mount(hall(), 50, 5);
 		const rows = paneRows(t, 5);
 		expect(rows[4]).toStartWith("└");
 		expect(inside(must(rows[1]))).toBe(
@@ -222,11 +291,7 @@ describe("a map bigger than the pane", () => {
 	});
 
 	test("with nobody acting, it follows the seat's own hero", async () => {
-		const t = await mount(
-			() => hall({ acting: "nobody", mine: "brakka" }),
-			50,
-			12
-		);
+		const t = await mount(hall({ acting: "nobody", mine: "brakka" }), 50, 12);
 
 		const rows = paneRows(t, 12).map(inside);
 		expect(rows[5]).toBe(` 4 · · B ${floor(17)}`);
@@ -244,7 +309,7 @@ describe("a map bigger than the pane", () => {
 			],
 		};
 
-		const t = await mount(() => map, 50, 12);
+		const t = await mount(map, 50, 12);
 		const rows = paneRows(t, 12).map(inside);
 		expect(rows[2]).toBe("     u v w x y z a b c d e f g h i j k l m n");
 		expect(rows[3]).toBe(` 3   ${floor(20)}`);
@@ -256,7 +321,7 @@ describe("a map bigger than the pane", () => {
 	});
 
 	test("a seat can centre it anywhere: /view gives it a square to centre on", async () => {
-		const t = await mount(() => hall(), 50, 12, { x: 10, y: 25 });
+		const t = await mount(hall(), 50, 12, { x: 10, y: 25 });
 		const rows = paneRows(t, 12).map(inside);
 		expect(rows[1]).toBe("   a b c d e f g h i j k l m n o p q r s t");
 		expect(rows.find((r) => r.startsWith("26"))).toBe(
@@ -265,10 +330,10 @@ describe("a map bigger than the pane", () => {
 	});
 
 	test("an arrow is in its token's colour: the seat's own hero's, out of view, in its own", async () => {
-		const [map, setMap] = createSignal(hall());
-		const t = await mount(map, 50, 12);
-		setMap(hall({ acting: "brakka" }));
-		await t.renderOnce();
+		const map = mapRef(hall());
+		const t = await mountRef(map, 50, 12);
+		setMap(map, hall({ acting: "brakka" }));
+		await t.settle();
 		const spans = spansOf(t);
 		expect(
 			spans.find((s) => s.text.trim() === "↘")?.fg.equals(hex(color.you))
@@ -336,7 +401,7 @@ describe("a cropped view says what it shows", () => {
 describe("reach on difficult terrain", () => {
 	test("a reachable difficult square is a doubled wave, so the tint isn't the only sign", async () => {
 		const map: MapView = { ...ford, reach: [...ford.reach, { x: 2, y: 2 }] };
-		const t = await mount(() => map, 40, 7);
+		const t = await mount(map, 40, 7);
 		const rows = paneRows(t, 7).map(inside);
 		expect(rows[4]).toEndWith("3 • • ≈ ~ g1·");
 	});
@@ -372,7 +437,7 @@ describe("where /view points", () => {
 
 describe("a creature bigger than a square", () => {
 	test("shows its mark on its top-left square and its body, tinted, on the rest", async () => {
-		const t = await mount(() => lair, 40, 7);
+		const t = await mount(lair, 40, 7);
 		const rows = paneRows(t, 7).slice(1, 6).map(inside);
 		const pad = " ".repeat(12);
 		expect(rows).toEqual([

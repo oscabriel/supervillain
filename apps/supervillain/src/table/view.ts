@@ -9,7 +9,7 @@ import type {
 	StageView,
 	TokenAction,
 } from "@supervillain/domain";
-import type { Accessor } from "solid-js";
+import type { Stream } from "effect";
 
 export interface Present {
 	readonly actor: string;
@@ -40,18 +40,6 @@ export type {
 	TokenAction,
 	TrackerView,
 } from "@supervillain/domain";
-
-export interface PrepSource {
-	readonly view: Accessor<PrepView | undefined>;
-	readonly reload: () => Promise<string | undefined>;
-	readonly stage?: Accessor<ReadonlyArray<PrepSection>>;
-	readonly sync?: Accessor<PrepItem | undefined>;
-}
-
-export interface GuideSource {
-	readonly bots: Accessor<boolean>;
-	readonly setBots: (on: boolean) => Promise<void>;
-}
 
 export interface MapToken {
 	readonly id: string;
@@ -97,32 +85,46 @@ export type KnockStatus =
 export interface KnockView {
 	readonly room: string;
 	readonly me: string;
-	readonly status: Accessor<KnockStatus>;
+	readonly initial: KnockStatus;
+	readonly statuses: Stream.Stream<KnockStatus>;
+	readonly admitted: Stream.Stream<TableView>;
 	readonly knock: (name: string) => Promise<string | undefined>;
 	readonly leave: () => void;
+}
+
+export interface TableSnapshot {
+	readonly feed: ReadonlyArray<FeedLine>;
+	readonly present: ReadonlyArray<Present>;
+	readonly myName: string | undefined;
+	readonly joinNote: string | undefined;
+	readonly alert: string | undefined;
+	readonly combat: CombatView | undefined;
+	readonly map: MapView | undefined;
+	readonly stage: StageView | undefined;
+	readonly party: ReadonlyArray<PartyMember>;
+	readonly prep: PrepView | undefined;
+	readonly prepStage: ReadonlyArray<PrepSection>;
+	readonly sync: PrepItem | undefined;
+	readonly knocks: ReadonlyArray<KnockShown>;
+	readonly contentProblems: ReadonlyArray<string>;
+	readonly bots: boolean;
 }
 
 export interface TableView {
 	readonly me: string;
 	readonly room: string;
-	readonly feed: Accessor<ReadonlyArray<FeedLine>>;
-	readonly present: Accessor<ReadonlyArray<Present>>;
-	readonly myName: Accessor<string | undefined>;
+	readonly joinHint?: string;
+	readonly hasPrep: boolean;
+	readonly hasGuide: boolean;
+	readonly hasStage: boolean;
+	readonly initial: TableSnapshot;
+	readonly snapshots: Stream.Stream<TableSnapshot>;
 	readonly submit: (line: string) => Promise<string | undefined>;
 	readonly complete: (line: string) => ReadonlyArray<string>;
+	readonly actions: (id: string) => ReadonlyArray<TokenAction> | undefined;
+	readonly gmNotes: (key: string) => Prose | undefined;
 	readonly debug: () => string;
+	readonly reloadPrep: () => Promise<string | undefined>;
+	readonly setBots: (on: boolean) => Promise<void>;
 	readonly leave: () => void;
-	readonly joinHint?: string;
-	readonly joinNote?: Accessor<string>;
-	readonly alert?: Accessor<string | undefined>;
-	readonly combat?: Accessor<CombatView | undefined>;
-	readonly map?: Accessor<MapView | undefined>;
-	readonly actions?: (id: string) => ReadonlyArray<TokenAction> | undefined;
-	readonly prep?: PrepSource;
-	readonly guide?: GuideSource;
-	readonly knocks?: Accessor<ReadonlyArray<KnockShown>>;
-	readonly stage?: Accessor<StageView | undefined>;
-	readonly party?: Accessor<ReadonlyArray<PartyMember>>;
-	readonly gmNotes?: (key: string) => Prose | undefined;
-	readonly contentProblems?: Accessor<ReadonlyArray<string>>;
 }

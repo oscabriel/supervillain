@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { RGBA } from "@opentui/core";
-import { testRender } from "@opentui/solid";
+import { CliRenderEvents, RGBA } from "@opentui/core";
 
-import { App } from "../../src/table/App.tsx";
 import { color } from "../../src/table/theme.ts";
 import { must } from "../game/must.ts";
 import { inOrder, times } from "../game/sequence.ts";
@@ -22,29 +20,32 @@ import {
 	vex,
 } from "./combat.ts";
 import { alice, bob, fakeView, gm, line } from "./fakeView.ts";
+import { mountApp } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 import { courtyard, fordRoad, hall } from "./maps.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+type Setup = Harness;
 
 let setup: Setup | undefined;
 
-afterEach(() => {
-	setup?.renderer.destroy();
+const release = async () => {
+	await setup?.close();
 	setup = undefined;
-});
+};
+
+afterEach(release);
 
 const mount = async (
 	fake: ReturnType<typeof fakeView>,
 	width = 100,
 	height = 30
 ) => {
-	setup = await testRender(() => <App view={fake.view} />, {
+	setup = await mountApp(fake.view, {
 		width,
 		height,
 		exitOnCtrlC: false,
 		autoFocus: false,
 	});
-	await setup.renderOnce();
 
 	return setup;
 };
@@ -133,9 +134,8 @@ describe("the header at 80 columns", () => {
 
 const settle = async (t: Setup) => {
 	await Bun.sleep(1);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
 const enter = async (t: Setup, text: string) => {
@@ -152,7 +152,7 @@ describe("chat", () => {
 		const fake = table();
 		const t = await mount(fake);
 		await t.mockInput.typeText("hello there");
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> hello there");
 		t.mockInput.pressEnter();
 		await settle(t);
@@ -237,7 +237,7 @@ describe("chat", () => {
 		expect(await enter(t, "/roll fireball")).toContain("› not dice");
 		expect(inputRow(t)).not.toContain("fireball");
 		t.mockInput.pressArrow("up");
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> /roll fireball");
 		t.mockInput.pressKey("u", { ctrl: true });
 		await enter(t, "/roll 2d10");
@@ -301,7 +301,7 @@ describe("chat", () => {
 		await t.mockInput.typeText("ab");
 		t.mockInput.pressKey("a", { ctrl: true });
 		t.mockInput.pressKey("d", { ctrl: true });
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> b");
 		expect(fake.left()).toBe(0);
 		t.mockInput.pressKey("u", { ctrl: true });
@@ -341,7 +341,7 @@ describe("chat", () => {
 			},
 		});
 
-		fake.setFeed([...fake.view.feed(), unreadable]);
+		fake.setFeed([...fake.feed(), unreadable]);
 		const broken = await settle(t);
 		expect(broken).toContain(
 			"this seat couldn't draw the table (no text here)"
@@ -375,7 +375,7 @@ describe("Tab completion", () => {
 		const t = await mount(fake);
 		await t.mockInput.typeText("/r");
 		t.mockInput.pressTab();
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> /roll");
 		await enter(t, "2d10");
 		expect(fake.completed).toEqual(["/r"]);
@@ -387,16 +387,16 @@ describe("Tab completion", () => {
 		const t = await mount(fake);
 		await t.mockInput.typeText("/h");
 		t.mockInput.pressTab();
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> /help");
 		expect(rowsOf(t.captureCharFrame()).at(-2)).toContain(
 			"Tab:  /help  /heal  /hide"
 		);
 		t.mockInput.pressTab();
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> /heal");
 		t.mockInput.pressTab({ shift: true });
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> /help");
 	});
 });
@@ -409,14 +409,14 @@ describe("history", () => {
 		await enter(t, "second");
 		await t.mockInput.typeText("half typed");
 		t.mockInput.pressArrow("up");
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> second");
 		t.mockInput.pressArrow("up");
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> first");
 		t.mockInput.pressArrow("down");
 		t.mockInput.pressArrow("down");
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> half typed");
 	});
 });
@@ -583,7 +583,7 @@ describe("leaving and the debug pane", () => {
 			t.mockInput.pressCtrlC();
 			expect(await settle(t)).toContain("Ctrl-C again");
 			expect(fake.left()).toBe(0);
-			t.renderer.destroy();
+			await release();
 		});
 	});
 
@@ -613,7 +613,41 @@ describe("leaving and the debug pane", () => {
 			t.mockInput.pressCtrlC();
 			expect(await settle(t)).toContain("Ctrl-C again");
 			expect(fake.left()).toBe(0);
-			t.renderer.destroy();
+			await release();
+		});
+	});
+
+	test("a middle- or right-click inside a pane or on a chip calls off the GM's first Ctrl-C too", async () => {
+		const cases = [
+			{ target: "Alice: hi", button: 1 },
+			{ target: "Alice: hi", button: 2 },
+			{ target: "at the table", button: 2 },
+			{ target: "[Admit]", button: 2 },
+		] as const;
+
+		await inOrder(cases, async ({ target, button }) => {
+			const fake = fakeView({
+				me: "gm",
+				present: [gm, alice],
+				feed: [line(1, "Alice", "hi")],
+				knocks: [{ actor: "key:bob", name: "Bob", short: "bob" }],
+			});
+
+			const t = await mount(fake);
+			t.mockInput.pressCtrlC();
+			expect(await settle(t)).toContain("Ctrl-C again");
+
+			const rows = rowsOf(t.captureCharFrame());
+			const at = rows.findIndex((r) => r.includes(target));
+			const x = must(rows[at]).indexOf(target) + 1;
+			await t.mockMouse.click(x, at, button, { delayMs: 0 });
+
+			expect(await settle(t)).not.toContain("Ctrl-C again");
+			expect(fake.submitted).toEqual([]);
+			t.mockInput.pressCtrlC();
+			expect(await settle(t)).toContain("Ctrl-C again");
+			expect(fake.left()).toBe(0);
+			await release();
 		});
 	});
 
@@ -1057,9 +1091,9 @@ describe("below the smallest seat, 72x20", () => {
 				const t = await mount(fake, width, height);
 				await enter(t, "/help");
 				await t.mockInput.typeText("abc");
-				await t.renderOnce();
+				await t.settle();
 				expect(t.captureCharFrame().split("\n")[height - 1]).toStartWith(" >");
-				t.renderer.destroy();
+				await release();
 			}
 		);
 	});
@@ -1112,16 +1146,18 @@ const boxHeight = (rows: ReadonlyArray<string>, title: string) => {
 };
 
 const kittyTerminal = async (t: Setup, multiplexer = "none") => {
+	const { renderer } = t.setup;
+
 	const capabilities = {
-		...t.renderer.capabilities,
+		...renderer.capabilities,
 		kitty_graphics: true,
 		multiplexer,
 	};
 
-	Object.defineProperty(t.renderer, "capabilities", {
+	Object.defineProperty(renderer, "capabilities", {
 		get: () => capabilities,
 	});
-	t.renderer.emit("capabilities", capabilities);
+	renderer.emit(CliRenderEvents.CAPABILITIES, capabilities);
 
 	return await settle(t);
 };
@@ -1238,14 +1274,13 @@ describe("the map", () => {
 				expect(hint).toEndWith("/help · Ctrl-C leaves");
 				expect(hint).not.toContain("...");
 
-				const label = t
+				const label = t.setup
 					.captureSpans()
 					.lines.at(-2)
 					?.spans.find((s) => s.text.includes("Vex can reach"));
 
 				expect(label?.bg.equals(RGBA.fromHex(color.reach))).toBe(true);
-				setup?.renderer.destroy();
-				setup = undefined;
+				await release();
 			}
 		);
 	});
@@ -1260,7 +1295,7 @@ describe("the map", () => {
 				const seatedBefore = await mount(seated(), width, height);
 				const before = seatedBefore.captureCharFrame();
 
-				setup?.renderer.destroy();
+				await release();
 
 				const seatedEmpty = await mount(seated({ map: null }), width, height);
 				const empty = seatedEmpty.captureCharFrame();
@@ -1268,8 +1303,7 @@ describe("the map", () => {
 				expect(empty).toBe(before);
 				expect(empty).not.toContain("map ·");
 				expect(rowsOf(empty).at(-2)).toContain("Tab completes");
-				setup?.renderer.destroy();
-				setup = undefined;
+				await release();
 			}
 		);
 	});
@@ -1362,7 +1396,7 @@ describe("the map", () => {
 		const t = await mount(fake);
 		await t.mockInput.typeText("/view m");
 		t.mockInput.pressTab();
-		await t.renderOnce();
+		await t.settle();
 		expect(inputRow(t)).toContain("> /view map");
 	});
 
@@ -1450,7 +1484,7 @@ describe("the map", () => {
 		);
 
 		expect(rowsOf(t.captureCharFrame()).at(-2)).toBe(` ${label}`);
-		setup?.renderer.destroy();
+		await release();
 		const short = "Bandit Bruiser 2 can reach: speed 5";
 
 		const u = await mount(
@@ -1497,7 +1531,7 @@ describe("the map", () => {
 		expect(rows.at(-2)).toBe(
 			" Vex can reach: speed 5 · Tab completes · /view · /help · Ctrl-C leaves"
 		);
-		setup?.renderer.destroy();
+		await release();
 
 		const goblin = {
 			...courtyard,

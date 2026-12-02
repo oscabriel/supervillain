@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { testRender } from "@opentui/solid";
+import { Renderer } from "@effect/ui";
+import { OpenTui } from "@effect/ui-opentui";
 import { bandOf, GM, mapOf } from "@supervillain/domain";
+import { Schema } from "effect";
 
-import { App } from "../../src/table/App.tsx";
-import { MapPane } from "../../src/table/MapPane.tsx";
+import { MapPane } from "../../src/table/MapPane.ts";
 import {
 	ALL_SHOWN,
 	allHiddenParts,
@@ -25,6 +26,8 @@ import { ALICE, Table } from "../game/table.ts";
 import { recorded } from "../setWorld/harness.ts";
 import { fight, sampleFord } from "./combat.ts";
 import { alice, fakeView, gm, line } from "./fakeView.ts";
+import { mount as mountDraw, mountApp } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 import { fordRoad, hall } from "./maps.ts";
 
 const allHiddenLine = (available: ReadonlyArray<Panel>, width: number) =>
@@ -175,13 +178,11 @@ describe("the panels, as data", () => {
 	});
 });
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+let current: Harness | undefined;
 
-let setup: Setup | undefined;
-
-afterEach(() => {
-	setup?.renderer.destroy();
-	setup = undefined;
+afterEach(async () => {
+	await current?.close();
+	current = undefined;
 });
 
 const feed = Array.from({ length: 40 }, (_, i) =>
@@ -209,22 +210,16 @@ const mount = async (
 	height: number,
 	kittyKeyboard = false
 ) => {
-	setup = await testRender(() => <App view={fake.view} />, {
-		width,
-		height,
-		exitOnCtrlC: false,
-		kittyKeyboard,
-	});
-	await setup.renderOnce();
+	await current?.close();
+	current = await mountApp(fake.view, { width, height, kittyKeyboard });
 
-	return setup;
+	return current;
 };
 
-const settle = async (t: Setup) => {
+const settle = async (t: Harness) => {
 	await Bun.sleep(1);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
 const steady = (frame: string) =>
@@ -233,13 +228,13 @@ const steady = (frame: string) =>
 		.map((r) => r.replace(/[▀▄█](?<edge>│\s*)$/u, " $<edge>"))
 		.join("\n");
 
-const alt = async (t: Setup, digit: number) => {
+const alt = async (t: Harness, digit: number) => {
 	t.mockInput.pressKey(String(digit), { meta: true });
 
 	return await settle(t);
 };
 
-const enter = async (t: Setup, text: string) => {
+const enter = async (t: Harness, text: string) => {
 	await t.mockInput.typeText(text);
 	t.mockInput.pressEnter();
 
@@ -438,7 +433,6 @@ describe("Alt+1-4 show and hide this seat's panels", () => {
 				[fight(sampleFord), BAND],
 			] as const,
 			async ([combat, title]) => {
-				setup?.renderer.destroy();
 				const t = await mount(seated({ combat }), 80, 24);
 				await alt(t, 3);
 				const rows = rowsOf(await enter(t, "/sheet brann"));
@@ -526,6 +520,29 @@ describe("Alt+1-4 show and hide this seat's panels", () => {
 	});
 });
 
+const MapPaneHostProps = Schema.Struct({
+	height: Schema.Finite,
+	width: Schema.Finite,
+});
+
+const MapPaneHost = OpenTui.component({
+	name: "MapPaneHost",
+	props: MapPaneHostProps,
+	model: Schema.Null,
+	message: Schema.Never,
+}).make({
+	init: () => null,
+	update: ($) => $.model,
+	view: (h) =>
+		MapPane(h, {
+			map: hall(),
+			height: h.props.height,
+			width: h.props.width,
+			hint: "/view pictures",
+			mark: "²",
+		}),
+});
+
 const tall = () => {
 	const map = hall();
 
@@ -551,20 +568,13 @@ describe("the map's title and hints with panels hidden", () => {
 
 	test("the panel's mark never pushes a cropped map's title out of its border", async () => {
 		await inOrder([5, 8, 12], async (height) => {
-			setup?.renderer.destroy();
-			setup = await testRender(
-				() => (
-					<MapPane
-						map={hall()}
-						height={height}
-						hint="/view pictures"
-						mark="²"
-					/>
-				),
+			await current?.close();
+			current = await mountDraw(
+				(size) => (root) =>
+					Renderer.mount(MapPaneHost, { height, width: size.width }, root),
 				{ width: 80, height: height + 2 }
 			);
-			await setup.renderOnce();
-			const top = must(setup.captureCharFrame().split("\n")[0]);
+			const top = must(current.captureCharFrame().split("\n")[0]);
 			expect(top).toStartWith("┌─ ² map · Great hall · rows ");
 			expect(top).toContain("columns ");
 		});

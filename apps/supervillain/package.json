@@ -10,12 +10,12 @@
 	"dependencies": {
 		"@alchemy.run/domain": "catalog:",
 		"@effect/platform-bun": "catalog:",
+		"@effect/ui": "catalog:",
+		"@effect/ui-opentui": "catalog:",
 		"@opentui/core": "catalog:",
-		"@opentui/solid": "catalog:",
 		"@supervillain/domain": "workspace:*",
 		"@supervillain/platform-jsonl": "workspace:*",
 		"@supervillain/ssh": "workspace:*",
-		"effect": "catalog:",
-		"solid-js": "catalog:"
+		"effect": "catalog:"
 	}
 }

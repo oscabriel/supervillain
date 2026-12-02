@@ -347,8 +347,6 @@ const hostTable = Effect.fn("main.hostTable")(function* (hosting: Hosting) {
 	const path = yield* Path.Path;
 	const { dir, room } = hosting;
 
-	yield* Effect.promise(async () => await import("../preload.ts"));
-
 	const { tableServices } = yield* Effect.promise(
 		async () => await import("./host/services.ts")
 	);
@@ -931,8 +929,6 @@ const LOCAL_SANDBOX_HELP =
 
 const openLocalSandbox = Effect.fn("main.openLocalSandbox")(function* () {
 	const modules = yield* Effect.promise(async () => {
-		await import("../preload.ts");
-
 		const [services, seat, sandbox] = await Promise.all([
 			import("./host/services.ts"),
 			import("./host/LocalSeat.ts"),

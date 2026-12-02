@@ -1,5 +1,5 @@
-import { ifDefined, when } from "@supervillain/domain";
-import { createSignal } from "solid-js";
+import { ifDefined } from "@supervillain/domain";
+import { Effect, SubscriptionRef } from "effect";
 
 import type {
 	CombatView,
@@ -13,6 +13,7 @@ import type {
 	Present,
 	Prose,
 	StageView,
+	TableSnapshot,
 	TableView,
 	TokenAction,
 } from "../../src/table/view.ts";
@@ -29,6 +30,7 @@ export interface FakeViewOptions {
 	readonly complete?: (line: string) => ReadonlyArray<string>;
 	readonly debug?: string;
 	readonly joinHint?: string;
+	readonly joinNote?: string;
 	readonly alert?: string | null;
 	readonly combat?: CombatView | null;
 	readonly map?: MapView | null;
@@ -45,68 +47,50 @@ export interface FakeViewOptions {
 	readonly sync?: PrepItem;
 }
 
+export type FakeView = ReturnType<typeof fakeView>;
+
 export const fakeView = (options: FakeViewOptions = {}) => {
-	const [feed, setFeed] = createSignal<ReadonlyArray<FeedLine>>(
-		options.feed ?? []
-	);
+	const first: TableSnapshot = {
+		feed: options.feed ?? [],
+		present: options.present ?? [],
+		myName: options.myName,
+		joinNote: options.joinNote,
+		alert: options.alert ?? undefined,
+		combat: options.combat ?? undefined,
+		map: options.map ?? undefined,
+		stage: options.stage ?? undefined,
+		party: options.party ?? [],
+		prep: options.prep ?? undefined,
+		prepStage: options.prepStage ?? [],
+		sync: options.sync,
+		knocks: options.knocks ?? [],
+		contentProblems: options.contentProblems ?? [],
+		bots: options.guide ?? false,
+	};
 
-	const [present, setPresent] = createSignal<ReadonlyArray<Present>>(
-		options.present ?? []
-	);
+	const ref = Effect.runSync(SubscriptionRef.make(first));
 
-	const [myName, setMyName] = createSignal<string | undefined>(options.myName);
+	const snapshot = (): TableSnapshot => SubscriptionRef.getUnsafe(ref);
 
-	const [combat, setCombat] = createSignal<CombatView | undefined>(
-		options.combat ?? undefined
-	);
-
-	const [map, setMap] = createSignal<MapView | undefined>(
-		options.map ?? undefined
-	);
-
-	const [alert, setAlert] = createSignal<string | undefined>(
-		options.alert ?? undefined
-	);
-
-	const [prep, setPrep] = createSignal<PrepView | undefined>(
-		options.prep ?? undefined
-	);
-
-	const [knocks, setKnocks] = createSignal<ReadonlyArray<KnockShown>>(
-		options.knocks ?? []
-	);
-
-	const [stage, setStage] = createSignal<StageView | undefined>(
-		options.stage ?? undefined
-	);
-
-	const [party, setParty] = createSignal<ReadonlyArray<PartyMember>>(
-		options.party ?? []
-	);
-
-	const [problems, setProblems] = createSignal<ReadonlyArray<string>>(
-		options.contentProblems ?? []
-	);
-
-	const [prepStage, setPrepStage] = createSignal<ReadonlyArray<PrepSection>>(
-		options.prepStage ?? []
-	);
-
-	const [sync, setSync] = createSignal<PrepItem | undefined>(options.sync);
-
-	const [bots, setBots] = createSignal<boolean>(options.guide ?? false);
+	const change = (patch: Partial<TableSnapshot>): void => {
+		Effect.runSync(SubscriptionRef.update(ref, (s) => ({ ...s, ...patch })));
+	};
 
 	let reloads = 0;
 	const submitted: Array<string> = [];
 	const completed: Array<string> = [];
 	let left = 0;
+	const notes = options.gmNotes ?? {};
 
 	const view: TableView = {
 		me: options.me ?? "key:SHA256:alice",
 		room: options.room ?? "den",
-		feed,
-		present,
-		myName,
+		...ifDefined(options.joinHint, (value) => ({ joinHint: value })),
+		hasPrep: options.prep !== undefined,
+		hasGuide: options.guide !== undefined,
+		hasStage: options.stage !== undefined,
+		initial: first,
+		snapshots: SubscriptionRef.changes(ref),
 		submit: async (line) => {
 			submitted.push(line);
 
@@ -117,67 +101,76 @@ export const fakeView = (options: FakeViewOptions = {}) => {
 
 			return options.complete?.(line) ?? [];
 		},
+		actions: (id) => options.actions?.(id),
+		gmNotes: (key) => notes[key],
 		debug: () => options.debug ?? "{}",
+		reloadPrep: async () => {
+			reloads += 1;
+
+			return await Promise.resolve(options.prepProblem);
+		},
+		setBots: async (on) => {
+			change({ bots: on });
+			await Promise.resolve();
+		},
 		leave: () => {
 			left += 1;
 		},
-		...ifDefined(options.joinHint, (value) => ({ joinHint: value })),
-		...when(options.combat !== undefined, () => ({ combat })),
-		...when(options.map !== undefined, () => ({ map })),
-		...when(options.alert !== undefined, () => ({ alert })),
-		...ifDefined(options.actions, (value) => ({ actions: value })),
-		...when(options.knocks !== undefined, () => ({ knocks })),
-		...when(options.stage !== undefined, () => ({ stage })),
-		...when(options.party !== undefined, () => ({ party })),
-		...ifDefined(options.gmNotes, (notes) => ({
-			gmNotes: (key: string) => notes[key],
-		})),
-		...when(options.contentProblems !== undefined, () => ({
-			contentProblems: problems,
-		})),
-		...when(options.prep !== undefined, () => ({
-			prep: {
-				view: prep,
-				stage: prepStage,
-				sync,
-				reload: async () => {
-					reloads += 1;
-
-					return await Promise.resolve(options.prepProblem);
-				},
-			},
-		})),
-		...when(options.guide !== undefined, () => ({
-			guide: {
-				bots,
-				setBots: async (on: boolean) => {
-					setBots(on);
-					await Promise.resolve();
-				},
-			},
-		})),
 	};
 
 	return {
 		view,
+		snapshot,
 		submitted,
 		completed,
 		left: () => left,
-		setFeed,
-		setPresent,
-		setMyName,
-		setCombat,
-		setMap,
-		setAlert,
-		setPrep,
-		setKnocks,
-		setStage,
-		setParty,
-		setProblems,
-		setPrepStage,
-		setSync,
-		bots,
-		setBots,
+		feed: () => snapshot().feed,
+		setFeed: (feed: ReadonlyArray<FeedLine>) => {
+			change({ feed });
+		},
+		setPresent: (present: ReadonlyArray<Present>) => {
+			change({ present });
+		},
+		setMyName: (myName: string | undefined) => {
+			change({ myName });
+		},
+		setJoinNote: (joinNote: string | undefined) => {
+			change({ joinNote });
+		},
+		setCombat: (combat: CombatView | undefined) => {
+			change({ combat });
+		},
+		setMap: (map: MapView | undefined) => {
+			change({ map });
+		},
+		setAlert: (alert: string | undefined) => {
+			change({ alert });
+		},
+		setPrep: (prep: PrepView | undefined) => {
+			change({ prep });
+		},
+		setKnocks: (knocks: ReadonlyArray<KnockShown>) => {
+			change({ knocks });
+		},
+		setStage: (stage: StageView | undefined) => {
+			change({ stage });
+		},
+		setParty: (party: ReadonlyArray<PartyMember>) => {
+			change({ party });
+		},
+		setProblems: (contentProblems: ReadonlyArray<string>) => {
+			change({ contentProblems });
+		},
+		setPrepStage: (prepStage: ReadonlyArray<PrepSection>) => {
+			change({ prepStage });
+		},
+		setSync: (sync: PrepItem | undefined) => {
+			change({ sync });
+		},
+		bots: () => snapshot().bots,
+		setBots: (bots: boolean) => {
+			change({ bots });
+		},
 		reloads: () => reloads,
 	};
 };

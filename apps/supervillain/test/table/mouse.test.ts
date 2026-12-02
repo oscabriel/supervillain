@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { testRender } from "@opentui/solid";
+import { Command, Component, Renderer, UiSchema } from "@effect/ui";
+import { OpenTui, OpenTuiCommand } from "@effect/ui-opentui";
 import {
 	actionLine,
 	actionsOf,
@@ -10,9 +11,8 @@ import {
 	ifDefined,
 } from "@supervillain/domain";
 import type { TokenAction } from "@supervillain/domain";
-import { createSignal } from "solid-js";
+import { Effect, Option, Predicate, Schema } from "effect";
 
-import { App } from "../../src/table/App.tsx";
 import { bandLayout, whoAt } from "../../src/table/band.ts";
 import { emptyLine, insertWord, remember } from "../../src/table/input.ts";
 import { mapLayout, squareAt, tokenAt } from "../../src/table/map.ts";
@@ -38,23 +38,29 @@ import {
 	pictureWindow,
 	SQUARE,
 } from "../../src/table/picture.ts";
-import { PictureMap } from "../../src/table/PictureMap.tsx";
+import { PictureMap, pictureMapClickAt } from "../../src/table/PictureMap.ts";
+import type { PictureClick } from "../../src/table/PictureMap.ts";
+import { opaque, RectSchema } from "../../src/table/schemas.ts";
 import { GOBLIN, KOR, VEX } from "../drawSteel/harness.ts";
 import { must } from "../game/must.ts";
 import { ALICE, Table, fixedDice } from "../game/table.ts";
 import { character } from "../setWorld/harness.ts";
 import { fight, sampleFord } from "./combat.ts";
 import { fakeView, line } from "./fakeView.ts";
+import { mount, mountApp } from "./harness.ts";
+import type { Harness } from "./harness.ts";
 import { ford, hall } from "./maps.ts";
 
-type Setup = Awaited<ReturnType<typeof testRender>>;
+type Setup = Harness;
 
 let setup: Setup | undefined;
 
-afterEach(() => {
-	setup?.renderer.destroy();
+const release = async () => {
+	await setup?.close();
 	setup = undefined;
-});
+};
+
+afterEach(release);
 
 const rowsOf = (frame: string) => {
 	const rows = frame.split("\n").map((r) => r.trimEnd());
@@ -82,9 +88,8 @@ const where = (t: Setup, text: string, from = 0) => {
 
 const settle = async (t: Setup) => {
 	await Bun.sleep(1);
-	await t.renderOnce();
 
-	return t.captureCharFrame();
+	return await t.frame();
 };
 
 const click = async (t: Setup, col: number, row: number) => {
@@ -216,6 +221,77 @@ describe("which square a click on the text map lands on", () => {
 	});
 });
 
+const isRecord = (u: unknown): u is (clicked: PictureClick) => void =>
+	Predicate.isFunction(u);
+
+const isPictureClick = (u: unknown): u is PictureClick =>
+	Predicate.isObject(u) && "kind" in u;
+
+const PICTURE_BOX = OpenTui.ref("picture", "box");
+
+const PICTURE = { map: ford, height: 12, width: 40 } as const;
+
+const RecordClick = Command.make(
+	"test/RecordClick",
+	{
+		args: {
+			record: opaque("RecordClick", isRecord),
+			clicked: opaque("PictureClick", isPictureClick),
+		},
+	},
+	({ record, clicked }) =>
+		Effect.sync(() => {
+			record(clicked);
+
+			return Component.noop;
+		})
+);
+
+const PictureHostMessage = UiSchema.TaggedEnum({
+	ClickedPicture: { x: Schema.Finite, y: Schema.Finite },
+	CompletedMeasurePicture: {
+		rect: Schema.UndefinedOr(RectSchema),
+		x: Schema.Finite,
+		y: Schema.Finite,
+	},
+});
+
+const PictureHost = OpenTui.component({
+	name: "PictureHost",
+	props: Schema.Struct({ record: opaque("RecordClick", isRecord) }),
+	model: Schema.Struct({}),
+	message: PictureHostMessage,
+}).make({
+	init: () => ({}),
+	update: {
+		ClickedPicture: ($, { x, y }) =>
+			$.run(
+				OpenTuiCommand.measure(PICTURE_BOX, (rect) =>
+					PictureHostMessage.CompletedMeasurePicture({
+						rect: Option.getOrUndefined(rect),
+						x,
+						y,
+					})
+				)
+			),
+		CompletedMeasurePicture: ($, { rect, x, y }) => {
+			const clicked =
+				rect === undefined ? undefined : pictureMapClickAt(PICTURE, rect, x, y);
+
+			return clicked === undefined
+				? $.model
+				: $.run(RecordClick.make({ record: $.props.record, clicked }));
+		},
+	},
+	view: (h) =>
+		PictureMap(h, {
+			...PICTURE,
+			boxRef: PICTURE_BOX,
+			onMouseDown: (event) =>
+				PictureHostMessage.ClickedPicture({ x: event.x, y: event.y }),
+		}),
+});
+
 describe("which square a click on the picture map lands on", () => {
 	test("four columns by two rows a square, after the numbers' gutter and under the letters' row", () => {
 		const w = pictureWindow(ford, 10, 10);
@@ -262,22 +338,19 @@ describe("which square a click on the picture map lands on", () => {
 	test("a click on the drawn picture map gives its square", async () => {
 		const squares: Array<{ x: number; y: number }> = [];
 		const titles: Array<string> = [];
-		setup = await testRender(
-			() => (
-				<PictureMap
-					map={ford}
-					height={12}
-					onSquare={(s) => {
-						squares.push(s);
-					}}
-					onTitle={() => {
-						titles.push("title");
-					}}
-				/>
-			),
+
+		const record = (clicked: PictureClick) => {
+			if (clicked.kind === "square") {
+				squares.push(clicked.square);
+			} else {
+				titles.push("title");
+			}
+		};
+
+		setup = await mount(
+			() => (root) => Renderer.mount(PictureHost, { record }, root),
 			{ width: 40, height: 12 }
 		);
-		await setup.renderOnce();
 		await click(setup, 2 + GUTTER + SQUARE.cols, 1 + LABEL_ROWS + SQUARE.rows);
 		await click(setup, 2 + GUTTER - 1, 1 + LABEL_ROWS);
 		await click(setup, 4, 0);
@@ -700,36 +773,28 @@ const seat = async (
 	ruleset: "draw-steel" | "set-world",
 	replies?: (line: string) => string | undefined
 ) => {
-	const [version, setVersion] = createSignal(0);
-
 	const fake = fakeView({
 		me: actor,
 		myName: actor === GM ? undefined : "Alice",
 		feed: [line(1, "Oscar", "welcome to the yard")],
 		combat: bandOf(t.state, actor, ruleset) ?? null,
 		map: mapOf(t.state, actor, ruleset) ?? null,
-		actions: (id) => {
-			version();
-
-			return actionsOf(t.state, actor, ruleset, id);
-		},
+		actions: (id) => actionsOf(t.state, actor, ruleset, id),
 		...ifDefined(replies, (value) => ({ reply: value })),
 	});
 
-	setup = await testRender(() => <App view={fake.view} />, {
+	setup = await mountApp(fake.view, {
 		width: 80,
 		height: 24,
 		exitOnCtrlC: false,
 		autoFocus: false,
 	});
-	await setup.renderOnce();
 	const shown = setup;
 
 	const run = async (...args: Parameters<Table["run"]>) => {
 		t.run(...args);
 		fake.setCombat(bandOf(t.state, actor, ruleset));
 		fake.setMap(mapOf(t.state, actor, ruleset));
-		setVersion(version() + 1);
 
 		return await settle(shown);
 	};
@@ -754,7 +819,7 @@ describe("clicking at the table", () => {
 		expect(fake.submitted).toEqual(["/move vex d2"]);
 		expect(rowsOf(t.captureCharFrame()).at(-3)).not.toContain("Cancel");
 		t.mockInput.pressArrow("up");
-		await t.renderOnce();
+		await t.settle();
 		expect(rowsOf(t.captureCharFrame()).at(-1)).toContain("/move vex d2");
 	});
 
@@ -786,7 +851,7 @@ describe("clicking at the table", () => {
 		await clickOn(gm.t, " Free strike ", 20);
 		await clickOn(gm.t, "K", mapTop(gm.t));
 		expect(gm.fake.submitted).toEqual(["/fs goblin-warrior-2 kor"]);
-		setup?.renderer.destroy();
+		await release();
 
 		table.run(GM, { type: "start" }, fixedDice(8));
 		table.run(GM, { type: "first", side: "heroes" });
@@ -916,7 +981,7 @@ describe("clicking at the table", () => {
 		const { fake, t } = await seat(drawSteelTable(), ALICE, "draw-steel");
 		await clickOn(t, "V", mapTop(t));
 		await clickOn(t, " Move ", 20);
-		t.resize(70, 18);
+		await t.resize(70, 18);
 		await settle(t);
 		await t.mockInput.typeText("/mouse x");
 		t.mockInput.pressEnter();
@@ -924,7 +989,7 @@ describe("clicking at the table", () => {
 		t.mockInput.pressEscape();
 		await Bun.sleep(40);
 		expect(await settle(t)).not.toContain("Usage: /mouse");
-		t.resize(80, 24);
+		await t.resize(80, 24);
 		await settle(t);
 		expect(await settle(t)).not.toContain("Cancel");
 		expect(fake.submitted).toEqual([]);
@@ -935,17 +1000,17 @@ describe("clicking at the table", () => {
 		const feed = where(t, "welcome to the yard");
 		await t.mockMouse.drag(feed.col, feed.row, feed.col + 6, feed.row);
 		await settle(t);
-		expect(t.renderer.hasSelection).toBe(true);
+		expect(t.setup.renderer.hasSelection).toBe(true);
 		const hint = rowsOf(t.captureCharFrame()).length - 2;
 		await click(t, feed.col + 20, hint - 1);
-		expect(t.renderer.hasSelection).toBe(false);
-		expect(t.renderer.currentFocusedRenderable).toBeNull();
+		expect(t.setup.renderer.hasSelection).toBe(false);
+		expect(t.setup.renderer.currentFocusedRenderable).toBeNull();
 		const w = where(t, "w1", mapTop(t));
 		await t.mockMouse.doubleClick(w.col, w.row, undefined, { delayMs: 0 });
 		await settle(t);
-		expect(t.renderer.hasSelection).toBe(false);
+		expect(t.setup.renderer.hasSelection).toBe(false);
 		await t.mockInput.typeText("hi");
-		await t.renderOnce();
+		await t.settle();
 		expect(rowsOf(t.captureCharFrame()).at(-1)).toBe(" > w1 w1 hi");
 	});
 
@@ -1044,28 +1109,27 @@ describe("the wheel and /mouse", () => {
 			),
 		});
 
-		setup = await testRender(() => <App view={fake.view} />, {
+		setup = await mountApp(fake.view, {
 			width: 80,
 			height: 24,
 			exitOnCtrlC: false,
 			autoFocus: false,
 		});
-		await setup.renderOnce();
 		expect(setup.captureCharFrame()).toContain("line 40");
 		const feed = where(setup, "line 40");
 		await setup.mockMouse.scroll(feed.col, feed.row, "up");
-		await setup.renderOnce();
+		await setup.settle();
 		expect(setup.captureCharFrame()).not.toContain("line 40");
 		expect(setup.captureCharFrame()).toContain("line 37");
 	});
 
 	test("/mouse off stops the terminal's reports and every click; /mouse on brings them back", async () => {
 		const { fake, t } = await seat(drawSteelTable(), ALICE, "draw-steel");
-		expect(t.renderer.useMouse).toBe(true);
+		expect(t.setup.renderer.useMouse).toBe(true);
 		await t.mockInput.typeText("/mouse off");
 		t.mockInput.pressEnter();
 		await settle(t);
-		expect(t.renderer.useMouse).toBe(false);
+		expect(t.setup.renderer.useMouse).toBe(false);
 		expect(rowsOf(t.captureCharFrame()).at(-3)).toStartWith(" › mouse off");
 		await clickOn(t, "V", mapTop(t));
 		await clickOn(t, "³ feed");
@@ -1074,7 +1138,7 @@ describe("the wheel and /mouse", () => {
 		await t.mockInput.typeText("/mouse on");
 		t.mockInput.pressEnter();
 		await settle(t);
-		expect(t.renderer.useMouse).toBe(true);
+		expect(t.setup.renderer.useMouse).toBe(true);
 		await clickOn(t, "V", mapTop(t));
 		expect(t.captureCharFrame()).toContain("Cancel");
 		expect(fake.submitted).toEqual([]);

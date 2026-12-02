@@ -1,7 +1,5 @@
-preload = ["./apps/supervillain/preload.ts"]
-
 [install]
 linker = "isolated"
 
 [test]
-preload = ["./apps/supervillain/preload.ts", "./packages/site/test/preload.ts"]
+preload = ["./packages/site/test/preload.ts"]

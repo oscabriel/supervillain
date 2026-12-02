@@ -1,3 +1,6 @@
+import type { OpenTui } from "@effect/ui-opentui";
+import { createTextAttributes } from "@opentui/core";
+import type { TextNodeOptions } from "@opentui/core";
 import { feedFormat, listIf } from "@supervillain/domain";
 import type { FeedFormat } from "@supervillain/domain";
 
@@ -37,6 +40,24 @@ export const color = {
 	tierCodex: "#61afef",
 	tracker: "#56b6c2",
 } as const;
+
+export interface TextLook {
+	readonly fg?: string | undefined;
+	readonly bg?: string | undefined;
+	readonly bold?: boolean | undefined;
+	readonly underline?: boolean | undefined;
+}
+
+export const textStyle = (
+	look: TextLook
+): OpenTui.StyleOf<TextNodeOptions> => ({
+	fg: look.fg,
+	bg: look.bg,
+	attributes: createTextAttributes({
+		bold: look.bold === true,
+		underline: look.underline === true,
+	}),
+});
 
 export interface FeedStyle extends FeedFormat {
 	readonly who: string;
