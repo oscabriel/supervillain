@@ -23,7 +23,9 @@ describe("shell", () => {
 						Effect.gen(function* () {
 							sessions.push(session);
 							session.renderer.root.add(
-								new TextRenderable(session.renderer, { content: "HELLO_TABLE" })
+								new TextRenderable(session.renderer.root.ctx, {
+									content: "HELLO_TABLE",
+								})
 							);
 
 							return yield* Effect.never;
@@ -106,7 +108,7 @@ describe("shell", () => {
 					onShell: (session) =>
 						Effect.gen(function* () {
 							session.renderer.root.add(
-								new BoxRenderable(session.renderer, {
+								new BoxRenderable(session.renderer.root.ctx, {
 									width: 5,
 									height: 2,
 									renderBefore: () => {
@@ -198,7 +200,9 @@ describe("shell", () => {
 					onShell: (session) =>
 						Effect.gen(function* () {
 							session.renderer.root.add(
-								new TextRenderable(session.renderer, { content: "READY" })
+								new TextRenderable(session.renderer.root.ctx, {
+									content: "READY",
+								})
 							);
 
 							return yield* Effect.never;

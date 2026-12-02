@@ -446,7 +446,9 @@ describe("dead peers", () => {
 								})
 							);
 							session.renderer.root.add(
-								new TextRenderable(session.renderer, { content: "READY" })
+								new TextRenderable(session.renderer.root.ctx, {
+									content: "READY",
+								})
 							);
 
 							return yield* Effect.never;

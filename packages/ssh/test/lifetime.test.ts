@@ -24,7 +24,7 @@ const recorder = (after: Effect.Effect<void> = Effect.never) => {
 				})
 			);
 			session.renderer.root.add(
-				new TextRenderable(session.renderer, { content: "READY" })
+				new TextRenderable(session.renderer.root.ctx, { content: "READY" })
 			);
 			yield* after;
 		});
@@ -201,7 +201,9 @@ describe("session lifetime", () => {
 								}
 							});
 							session.renderer.root.add(
-								new TextRenderable(session.renderer, { content: "READY" })
+								new TextRenderable(session.renderer.root.ctx, {
+									content: "READY",
+								})
 							);
 
 							return yield* Effect.never;

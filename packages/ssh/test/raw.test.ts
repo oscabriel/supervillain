@@ -83,7 +83,7 @@ describe("raw sessions", () => {
 										`${shell.info.cols}x${shell.info.rows} ${shell.info.identity.actor}`
 									);
 									shell.renderer.root.add(
-										new TextRenderable(shell.renderer, {
+										new TextRenderable(shell.renderer.root.ctx, {
 											content: "MOUNTED_ON_RAW",
 										})
 									);
