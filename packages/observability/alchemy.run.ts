@@ -13,6 +13,7 @@ import {
 	RelayAlerts,
 	RelayDashboard,
 	RelayIngest,
+	SiteIngest,
 	Traces,
 } from "./src/resources.ts";
 
@@ -27,6 +28,7 @@ export default Alchemy.Stack(
 		const logs = yield* Logs;
 		const metrics = yield* Metrics;
 		const ingest = yield* RelayIngest;
+		const siteIngest = yield* SiteIngest;
 		const query = yield* LocalQuery;
 		const annotations = yield* DeployAnnotations;
 		const dashboard = yield* RelayDashboard;
@@ -46,10 +48,15 @@ export default Alchemy.Stack(
 				logs: logs.otelLogsEndpoint,
 				metrics: metrics.otelMetricsEndpoint,
 			},
+			site: {
+				endpoint: logs.otelEndpoint,
+				dataset: logs.name,
+			},
 			dashboardUid: dashboard.uid,
 			recentErrorsView: view.name,
 			alerting: Option.isSome(alerts),
 			ingestToken: ingest.token,
+			siteIngestToken: siteIngest.token,
 			queryToken: query.token,
 			annotationsToken: annotations.token,
 		};

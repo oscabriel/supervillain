@@ -12,6 +12,7 @@ import {
 	relayMonitorsSpec,
 	RELAY_SERVICE,
 	RETENTION_DAYS,
+	SITE_SERVICE,
 } from "./dashboard.ts";
 
 const stageOf = Stack.useSync(({ stage }) => stage);
@@ -68,6 +69,22 @@ export const RelayIngest = Axiom.ApiToken(
 			description: `OTLP ingest for ${RELAY_SERVICE} (${stage}) into its three datasets only.`,
 			datasetCapabilities: Output.map(names, (list) =>
 				datasetCapabilities(list, { ingest: ["create"] })
+			),
+		};
+	})
+);
+
+export const SiteIngest = Axiom.ApiToken(
+	"SiteIngest",
+	Effect.gen(function* () {
+		const stage = yield* stageOf;
+		const logs = yield* Logs;
+
+		return {
+			name: `supervillain-${stage}-site-ingest`,
+			description: `OTLP log ingest for ${SITE_SERVICE} (${stage}) into the stage logs dataset only.`,
+			datasetCapabilities: Output.map(logs.name, (name) =>
+				datasetCapabilities([name], { ingest: ["create"] })
 			),
 		};
 	})

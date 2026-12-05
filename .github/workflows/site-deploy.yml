@@ -76,4 +76,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SUPERVILLAIN_SITE_DOMAIN: ${{ vars.SUPERVILLAIN_SITE_DOMAIN }}
           SUPERVILLAIN_RELAY_HOST_KEY: ${{ vars.SUPERVILLAIN_RELAY_HOST_KEY }}
+          AXIOM_SITE_INGEST_TOKEN: ${{ secrets.AXIOM_SITE_INGEST_TOKEN }}
+          AXIOM_SITE_ENDPOINT: ${{ vars.AXIOM_SITE_ENDPOINT }}
+          AXIOM_SITE_DATASET: ${{ vars.AXIOM_SITE_DATASET }}
         run: bun run build && bun run deploy:ci

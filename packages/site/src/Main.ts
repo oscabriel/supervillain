@@ -4,6 +4,13 @@ import type { View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { acknowledgmentsView } from "./Acknowledgments.ts";
+import {
+	copyTargetOf,
+	normalizeSitePath,
+	sendSiteBeacon,
+	SiteBeaconSchema,
+} from "./Analytics.ts";
+import type { SiteBeacon } from "./Analytics.ts";
 import { advanceAutoplay, delayOfStep } from "./Autoplay.ts";
 import { docOf } from "./Content.ts";
 import { docsHubView, docView, protocolDocView } from "./Docs.ts";
@@ -81,6 +88,28 @@ const CopyCode = Command.make(
 			Effect.as(Message.ResetCopyCode({ id }))
 		)
 );
+
+const TrackSiteEvent = Command.make(
+	"TrackSiteEvent",
+	{ args: { event: SiteBeaconSchema } },
+	({ event }) =>
+		Effect.sync(() => {
+			sendSiteBeacon(event);
+		})
+);
+
+const trackSiteEvent = (event: SiteBeacon) =>
+	TrackSiteEvent.make({ event }).pipe(Command.asNoop);
+
+const routePathOf = (route: AppRoute): string => {
+	const normalized = normalizeRoute(route);
+
+	if (AppRoute.guards.NotFound(normalized)) {
+		return "/404";
+	}
+
+	return normalizeSitePath(AppRoute.print(normalized));
+};
 
 const prefersReducedMotion = (): boolean =>
 	globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -185,41 +214,86 @@ export const SiteApp = Html.component({
 }).make({
 	init: ({ props }) => initialModel(props.route),
 	update: {
-		ChangedRoute: ($, { route }) =>
-			$.evolve({
+		ChangedRoute: ($, { route }) => {
+			const previousPath = routePathOf($.model.route);
+			const nextPath = routePathOf(route);
+
+			const base = $.evolve({
 				route,
 				copied: false,
 				copiedBlock: "",
 				whatIsOpen: false,
-			}).run(Command.interrupt(CopyCommand), Command.interrupt(CopyCode)),
+			}).run(Command.interrupt(CopyCommand), Command.interrupt(CopyCode));
+
+			return previousPath === nextPath
+				? base
+				: base.run(trackSiteEvent({ kind: "pageview", path: nextPath }));
+		},
 		TypedLine: ($, { line }) =>
 			$.evolve({
 				autoplay: false,
 				autoplayLine: "",
 				demo: typed($.model.demo, line),
 			}),
-		SubmittedLine: ($) =>
-			ranLine(
+		SubmittedLine: ($) => {
+			const { line } = $.model.demo;
+
+			const next = ranLine(
 				{ ...$.model, autoplay: false, autoplayLine: "" },
-				$.model.demo.line
-			),
+				line
+			);
+
+			return line.trim() === ""
+				? $.set(next)
+				: $.set(next).run(
+						trackSiteEvent({
+							kind: "demo",
+							path: routePathOf($.model.route),
+							target: "command",
+						})
+					);
+		},
 		ClickedSuggestion: ($, { line }) =>
-			ranLine({ ...$.model, autoplay: false, autoplayLine: "" }, line),
+			$.set(
+				ranLine({ ...$.model, autoplay: false, autoplayLine: "" }, line)
+			).run(
+				trackSiteEvent({
+					kind: "demo",
+					path: routePathOf($.model.route),
+					target: "suggestion",
+				})
+			),
 		ClickedSquare: ($, { square }) => {
 			const demo = actedSquare($.model.demo, square);
 			const step = $.evolve({ autoplay: false, autoplayLine: "", demo });
 
+			const tracked = step.run(
+				trackSiteEvent({
+					kind: "demo",
+					path: routePathOf($.model.route),
+					target: "map",
+				})
+			);
+
 			return demo.line === ""
-				? step
-				: step.run(...focusLineCommands(demo.line.length));
+				? tracked
+				: tracked.run(...focusLineCommands(demo.line.length));
 		},
 		ClickedToken: ($, { id }) => {
 			const demo = actedToken($.model.demo, id);
 			const step = $.evolve({ autoplay: false, autoplayLine: "", demo });
 
+			const tracked = step.run(
+				trackSiteEvent({
+					kind: "demo",
+					path: routePathOf($.model.route),
+					target: "map",
+				})
+			);
+
 			return demo.line === ""
-				? step
-				: step.run(...focusLineCommands(demo.line.length));
+				? tracked
+				: tracked.run(...focusLineCommands(demo.line.length));
 		},
 		PressedKey: ($, { key }) =>
 			$.evolve({
@@ -248,13 +322,33 @@ export const SiteApp = Html.component({
 		},
 		PausedAutoplay: ($) => $.evolve({ autoplay: false, autoplayLine: "" }),
 		ClickedCopyCommand: ($) =>
-			$.evolve({ copied: true }).run(CopyCommand.make({ text: JOIN_COMMAND })),
+			$.evolve({ copied: true }).run(
+				CopyCommand.make({ text: JOIN_COMMAND }),
+				trackSiteEvent({
+					kind: "copy",
+					path: routePathOf($.model.route),
+					target: "join_command",
+				})
+			),
 		ResetCopyCommand: ($) => $.evolve({ copied: false }),
 		ClickedCopyCode: ($, { id, text }) =>
-			$.evolve({ copiedBlock: id }).run(CopyCode.make({ id, text })),
+			$.evolve({ copiedBlock: id }).run(
+				CopyCode.make({ id, text }),
+				trackSiteEvent({
+					kind: "copy",
+					path: routePathOf($.model.route),
+					target: copyTargetOf(text),
+				})
+			),
 		ResetCopyCode: ($, { id }) =>
 			$.model.copiedBlock === id ? $.evolve({ copiedBlock: "" }) : $.model,
-		ClickedOpenWhatIs: ($) => $.evolve({ whatIsOpen: true }),
+		ClickedOpenWhatIs: ($) =>
+			$.evolve({ whatIsOpen: true }).run(
+				trackSiteEvent({
+					kind: "what_is",
+					path: routePathOf($.model.route),
+				})
+			),
 		ClickedCloseWhatIs: ($) => $.evolve({ whatIsOpen: false }),
 		ClickedProtocolRuleset: ($, { ruleset }) =>
 			$.evolve({ protocolRuleset: ruleset }),

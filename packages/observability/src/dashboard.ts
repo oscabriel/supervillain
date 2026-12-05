@@ -11,6 +11,8 @@ import { Redacted } from "effect";
 
 export const RELAY_SERVICE = "supervillain-relay";
 
+export const SITE_SERVICE = "supervillain-site";
+
 export const RETENTION_DAYS = 30;
 
 export const RELAY_METRICS = {
@@ -108,6 +110,10 @@ const SEVERE = `tolower(severity_text) in ("warn", "warning", "error", "fatal")`
 
 const FAILING = `tolower(severity_text) in ("error", "fatal")`;
 
+const RELAY_ONLY = `['service.name'] == "${RELAY_SERVICE}"`;
+
+const SITE_ONLY = `['service.name'] == "${SITE_SERVICE}"`;
+
 const RELAY_SPAN = `name startswith "Relay."`;
 
 const gauge = (dataset: string, metric: string): MplQuery =>
@@ -123,9 +129,9 @@ const note = (stage: string, names: DatasetNames): NoteChart => ({
 	id: "relay-summary",
 	type: "Note",
 	text: [
-		`## Supervillain relay · ${stage}`,
+		`## Supervillain · ${stage}`,
 		"",
-		`Service \`${RELAY_SERVICE}\` ships traces to \`${names.traces}\`, logs to \`${names.logs}\` and metrics to \`${names.metrics}\`.`,
+		`Relay \`${RELAY_SERVICE}\` ships traces to \`${names.traces}\`, logs to \`${names.logs}\` and metrics to \`${names.metrics}\`. Site \`${SITE_SERVICE}\` ships pageviews, \`/install\` downloads and demo actions to \`${names.logs}\`.`,
 		"",
 		"Watch the warning line first: a refused or failed GM link means a table went dark. GM socket rejections climb when the GM port is flooded or its pending queue fills.",
 	].join("\n"),
@@ -142,7 +148,7 @@ const placedCharts = (
 			name: "Warnings and errors",
 			type: "TimeSeries",
 			query: apl(names.logs, [
-				`where ${SEVERE}`,
+				`where ${RELAY_ONLY} and ${SEVERE}`,
 				"summarize count() by bin_auto(_time), severity_text",
 			]),
 		},
@@ -267,10 +273,62 @@ const placedCharts = (
 	},
 	{
 		chart: {
+			id: "site-pageviews",
+			name: "Site pageviews by path",
+			type: "TimeSeries",
+			query: apl(names.logs, [
+				`where ${SITE_ONLY} and ['attributes.site.kind'] == "pageview"`,
+				"summarize count() by bin_auto(_time), path = tostring(['attributes.site.path'])",
+			]),
+		},
+		w: 6,
+		h: 5,
+	},
+	{
+		chart: {
+			id: "site-installs",
+			name: "Installer downloads (/install)",
+			type: "TimeSeries",
+			query: apl(names.logs, [
+				`where ${SITE_ONLY} and ['attributes.site.kind'] == "install"`,
+				"summarize count() by bin_auto(_time), client = tostring(['attributes.site.client'])",
+			]),
+		},
+		w: 6,
+		h: 5,
+	},
+	{
+		chart: {
+			id: "site-actions",
+			name: "Site interactions (copy, demo, what-is)",
+			type: "TimeSeries",
+			query: apl(names.logs, [
+				`where ${SITE_ONLY} and ['attributes.site.kind'] in ("copy", "demo", "what_is")`,
+				"summarize count() by bin_auto(_time), kind = tostring(['attributes.site.kind']), target = tostring(['attributes.site.target'])",
+			]),
+		},
+		w: 6,
+		h: 5,
+	},
+	{
+		chart: {
+			id: "site-referrers",
+			name: "External referrers",
+			type: "TimeSeries",
+			query: apl(names.logs, [
+				`where ${SITE_ONLY} and ['attributes.site.kind'] == "pageview" and isnotnull(['attributes.site.referrer_host']) and tostring(['attributes.site.referrer_host']) != ""`,
+				"summarize count() by bin_auto(_time), referrer_host = tostring(['attributes.site.referrer_host'])",
+			]),
+		},
+		w: 6,
+		h: 5,
+	},
+	{
+		chart: {
 			id: "relay-recent-logs",
 			name: "Recent relay logs",
 			type: "LogStream",
-			query: apl(names.logs, ["sort by _time desc"]),
+			query: apl(names.logs, [`where ${RELAY_ONLY}`, "sort by _time desc"]),
 		},
 		w: 12,
 		h: 8,
@@ -319,7 +377,7 @@ export const relayDashboardDocument = (stage: string): DashboardDocument => {
 	return {
 		name: `Supervillain relay (${stage})`,
 		owner: "",
-		description: `Relay health for the ${stage} stage: links, players, sandboxes, rejections, spans and logs.`,
+		description: `Relay and site health for the ${stage} stage: links, players, sandboxes, rejections, spans, logs, pageviews and installer downloads.`,
 		charts: [...charts],
 		layout: [...layout],
 		refreshTime: 60,
@@ -337,7 +395,7 @@ export const recentErrorsViewSpec = (stage: string): ViewProps => {
 		description: `Latest warnings and errors from the ${stage} relay.`,
 		datasets: [names.logs],
 		aplQuery: apl(names.logs, [
-			`where ${SEVERE}`,
+			`where ${RELAY_ONLY} and ${SEVERE}`,
 			"sort by _time desc",
 			"take 200",
 		]).apl,
@@ -357,8 +415,10 @@ export const relayMonitorsSpec = (
 				description:
 					"More than 10 relay errors in 5 minutes. Open the recent errors view and check GM link outcomes.",
 				type: "Threshold",
-				aplQuery: apl(names.logs, [`where ${FAILING}`, "summarize count()"])
-					.apl,
+				aplQuery: apl(names.logs, [
+					`where ${RELAY_ONLY} and ${FAILING}`,
+					"summarize count()",
+				]).apl,
 				operator: "Above",
 				threshold: 10,
 				intervalMinutes: 5,

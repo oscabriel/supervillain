@@ -2,6 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Router } from "effect/ui";
 import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
 
+import { normalizeSitePath, sendSiteBeacon } from "./Analytics.ts";
 import { SiteApp } from "./Main.ts";
 import { AppRoute } from "./Route.ts";
 
@@ -31,3 +32,9 @@ const Main = HtmlHydrate.hydrate(
 ).pipe(Layer.provide(BrowserRouter.layer({ routes: AppRoute })));
 
 Effect.runFork(Layer.launch(Main));
+
+sendSiteBeacon({
+	kind: "pageview",
+	path: normalizeSitePath(window.location.pathname),
+	referrer: document.referrer,
+});

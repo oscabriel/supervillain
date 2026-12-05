@@ -16,6 +16,7 @@ import {
 	relayDashboard,
 	relayDashboardDocument,
 	relayMonitorsSpec,
+	SITE_SERVICE,
 } from "../src/dashboard.ts";
 
 const STAGES = ["prod", "dev"] as const;
@@ -191,6 +192,10 @@ describe.each(STAGES)("relay dashboard (%s)", (stage) => {
 
 		expect(text).toContain(`name startswith "Relay."`);
 		expect(text).toContain("duration / 1ms");
+		expect(text).toContain(`['service.name'] == "${SITE_SERVICE}"`);
+		expect(text).toContain(`['attributes.site.kind'] == "pageview"`);
+		expect(text).toContain(`['attributes.site.kind'] == "install"`);
+		expect(text).toContain(`['attributes.site.referrer_host']`);
 	});
 
 	test("puts the log stream on the logs dataset", () => {
@@ -301,6 +306,13 @@ describe("relay telemetry contract", () => {
 		);
 
 		expect(telemetrySource).toContain(`"${RELAY_SERVICE}"`);
+
+		const siteAnalyticsSource = readFileSync(
+			path.join(root, "packages/site/src/Analytics.ts"),
+			"utf-8"
+		);
+
+		expect(siteAnalyticsSource).toContain(`"${SITE_SERVICE}"`);
 
 		for (const metric of Object.values(RELAY_METRICS)) {
 			expect(metricsSource).toContain(`"${metric}"`);
