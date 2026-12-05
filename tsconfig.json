@@ -14,6 +14,9 @@
 			"path": "packages/site"
 		},
 		{
+			"path": "packages/observability"
+		},
+		{
 			"path": "apps/supervillain"
 		},
 		{

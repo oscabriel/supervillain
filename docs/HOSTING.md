@@ -282,6 +282,12 @@ The relay limits each player address to 8 connections and 8 sessions, with a rat
 
 The relay refuses to start if group or others can write to its folder, since whoever can write `handles.json` can take any handle: `chmod 700` it. A relay upgraded from protocol 1 renames its old `rooms.json` to `rooms.json.legacy` on start and says so; GMs claim handles afresh.
 
+### Optional OTLP observability
+
+By default the relay exports nothing. Set `SUPERVILLAIN_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) in a root-owned `EnvironmentFile=/etc/supervillain-relay.env` (`chmod 600`) to export Effect traces, logs and metrics over OTLP/HTTP (JSON for traces and logs, protobuf for metrics, flushed on `SIGTERM`). Outbound OTLP logs scrub IP addresses, SSH key fingerprints, handles, table names and guest ids; local `journalctl` output stays unchanged.
+
+To provision Axiom datasets, scoped ingest, read-only query, and deploy-annotations tokens, a relay dashboard, a recent-errors view and optional alert monitors as code, deploy `packages/observability` (`bun --filter @supervillain/observability run deploy`). Reveal `RelayIngest` from Alchemy state when setting up the VPS env file, and store `DeployAnnotations` in the `relay` GitHub Environment as `AXIOM_ANNOTATIONS_TOKEN` for deploy markers in `.github/workflows/relay-deploy.yml`.
+
 ### Firewall
 
 Open the player port and the GM port, and keep your own SSH open before you enable the firewall:

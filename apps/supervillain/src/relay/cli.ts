@@ -1,10 +1,11 @@
 import { isIP } from "node:net";
 import { homedir } from "node:os";
 
-import { Console, Effect, FileSystem, Option, Path } from "effect";
+import { Console, Effect, FileSystem, Layer, Option, Path } from "effect";
 import type { Types } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { VERSION } from "../version.ts";
 import { checkRelayDir, forgetHandle, HANDLE_POLICY } from "./handles.ts";
 import {
 	DEFAULT_GM_PORT,
@@ -17,6 +18,7 @@ import {
 import { SANDBOX_LIVE } from "./sandbox.ts";
 import { Relay, RelayError } from "./server.ts";
 import type { RelayOptions } from "./server.ts";
+import { relayTelemetryLayer } from "./telemetry.ts";
 
 const DEFAULT_DIR = "~/.supervillain-relay";
 
@@ -53,6 +55,11 @@ const fail = (e: { readonly message: string }) =>
 				process.exitCode = 1;
 			})
 		)
+	);
+
+const withTelemetry = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+	Effect.flatMap(Layer.build(relayTelemetryLayer(VERSION)), (context) =>
+		Effect.provideContext(body, context)
 	);
 
 const relay = Command.make("relay", {
@@ -160,39 +167,43 @@ const run = relay.pipe(
 				relayOptions.publicRelay = publicRelay;
 			}
 
-			const info = yield* Relay.make(relayOptions);
+			return yield* withTelemetry(
+				Effect.gen(function* () {
+					const info = yield* Relay.make(relayOptions);
 
-			const shown =
-				o.bind === "0.0.0.0" || o.bind === "::" ? "<this host>" : o.bind;
+					const shown =
+						o.bind === "0.0.0.0" || o.bind === "::" ? "<this host>" : o.bind;
 
-			yield* Console.log(
-				`supervillain relay: keeping its keys and handles in ${dir}`
-			);
-			yield* Console.log(
-				`players join with: ssh -p ${info.playerPort} <handle>/<table>@${shown}`
-			);
-			yield* Console.log(
-				`GMs dial ${o.bind}:${info.gmPort} (supervillain host --handle <you> --relay ${shown}:${info.gmPort})`
-			);
-			yield* Console.log(`relay key ${info.relayKeyFingerprint}`);
-			yield* Console.log(
-				`  GMs pin it with: --relay-key ${info.relayKeyFingerprint}`
-			);
-			yield* Console.log(
-				`host key ${info.hostKeyFingerprint} (what players' ssh sees)`
-			);
-			const sandboxTables = o.sandboxes === 1 ? "table" : "tables";
+					yield* Console.log(
+						`supervillain relay: keeping its keys and handles in ${dir}`
+					);
+					yield* Console.log(
+						`players join with: ssh -p ${info.playerPort} <handle>/<table>@${shown}`
+					);
+					yield* Console.log(
+						`GMs dial ${o.bind}:${info.gmPort} (supervillain host --handle <you> --relay ${shown}:${info.gmPort})`
+					);
+					yield* Console.log(`relay key ${info.relayKeyFingerprint}`);
+					yield* Console.log(
+						`  GMs pin it with: --relay-key ${info.relayKeyFingerprint}`
+					);
+					yield* Console.log(
+						`host key ${info.hostKeyFingerprint} (what players' ssh sees)`
+					);
+					const sandboxTables = o.sandboxes === 1 ? "table" : "tables";
 
-			yield* Console.log(
-				o.sandboxes === 0
-					? "the lobby's Try a Table is off (--sandboxes 0)"
-					: `the lobby's Try a Table runs up to ${o.sandboxes} sandbox ${sandboxTables} at once`
-			);
-			yield* Console.log(
-				`a handle's claim lapses after ${o.claimDays} day${o.claimDays === 1 ? "" : "s"} with no GM linked`
-			);
+					yield* Console.log(
+						o.sandboxes === 0
+							? "the lobby's Try a Table is off (--sandboxes 0)"
+							: `the lobby's Try a Table runs up to ${o.sandboxes} sandbox ${sandboxTables} at once`
+					);
+					yield* Console.log(
+						`a handle's claim lapses after ${o.claimDays} day${o.claimDays === 1 ? "" : "s"} with no GM linked`
+					);
 
-			return yield* Effect.never;
+					return yield* Effect.never;
+				})
+			);
 		}).pipe(
 			Effect.scoped,
 			Effect.catchTags({ RelayError: fail, HandlesError: fail, SshError: fail })

@@ -24,13 +24,16 @@ import type {
 	Timeouts,
 } from "@supervillain/ssh";
 import {
+	Cause,
 	Clock,
 	Context,
 	DateTime,
 	Effect,
+	Exit,
 	FiberSet,
 	Function,
 	Layer,
+	Metric,
 	Option,
 	Path,
 	Predicate,
@@ -72,6 +75,22 @@ import type {
 	Paired,
 	SandboxNote,
 } from "./lobby/index.ts";
+import {
+	countGmLink,
+	countGmSocketRejected,
+	countPlayerSession,
+	countSandbox,
+	relayGmLinksActive,
+	relayPlayerSessionsActive,
+	relaySandboxesActive,
+	timeSandbox,
+	timeSession,
+} from "./metrics.ts";
+import type {
+	GmSocketRejection,
+	PlayerSessionOutcome,
+	SeatKind,
+} from "./metrics.ts";
 import { pairingCodes, PAIRING_BYTES } from "./pairings.ts";
 import type { Minted } from "./pairings.ts";
 import {
@@ -394,6 +413,22 @@ const belongsElsewhere = (handle: string) =>
 		`The handle ${handle} belongs to another GM's key; pick another.`
 	);
 
+const lobbyOutcome = (
+	exit: Exit.Exit<Option.Option<string>, unknown>
+): PlayerSessionOutcome => {
+	if (Exit.isSuccess(exit)) {
+		return Option.isSome(exit.value) ? "seated" : "closed";
+	}
+
+	return Cause.hasInterruptsOnly(exit.cause) ? "closed" : "failed";
+};
+
+const seatKindOf = (session: RawSession): SeatKind =>
+	session.request.kind === "subsystem" ? "mcp" : "shell";
+
+const refusedLink = (journal: string) =>
+	Effect.andThen(Effect.logWarning(journal), countGmLink("refused"));
+
 const keptCommands = (state: Lobbying): string | undefined => {
 	const { ready } = state.create;
 
@@ -552,7 +587,7 @@ const make = (
 				}
 
 				if (!keys.includes(proven)) {
-					return yield* Effect.logWarning(
+					return yield* refusedLink(
 						`handle ${handle}: refused a GM with key ${proven} from ${address}; it's held by ${keys.join(", ")} (supervillain relay forget ${handle} releases it)`
 					);
 				}
@@ -579,6 +614,10 @@ const make = (
 				links.set(where, link);
 				index(link);
 				pending.delete(socket);
+
+				yield* Effect.acquireRelease(Metric.modify(relayGmLinksActive, 1), () =>
+					Metric.modify(relayGmLinksActive, -1)
+				);
 
 				const renew = touchHandle(handlesFile, handle, proven).pipe(
 					Effect.catchTag("HandlesError", (failure) =>
@@ -609,10 +648,12 @@ const make = (
 				);
 
 				if (old === undefined) {
+					yield* countGmLink("linked");
 					yield* Effect.logInfo(`table ${where}: GM linked from ${address}`);
 				} else {
 					old.alive = false;
 					old.client.close();
+					yield* countGmLink("relinked");
 					yield* Effect.logInfo(
 						`table ${where}: GM relinked from ${address}; dropped the old link`
 					);
@@ -706,16 +747,20 @@ const make = (
 				}).pipe(
 					Effect.tapError((failure) => {
 						if (refusal !== undefined) {
-							return Effect.logWarning(refusal);
+							return refusedLink(refusal);
 						}
 
-						return failure.message.includes("refused this client's key")
+						const journal = failure.message.includes(
+							"refused this client's key"
+						)
 							? Effect.logWarning(
 									`table ${where}: the GM's host at ${address} refused this relay's key ${relayKey.fingerprint}; the GM pins it with --relay-key or in its relay_known`
 								)
 							: Effect.logInfo(
 									`table ${where}: GM link from ${address} failed: ${failure.message}`
 								);
+
+						return Effect.andThen(journal, countGmLink("failed"));
 					})
 				);
 
@@ -808,37 +853,37 @@ const make = (
 				);
 
 				if ("gone" in made) {
-					return yield* Effect.void;
+					return yield* countGmLink("failed");
 				}
 
 				if ("linkFull" in made) {
-					return yield* Effect.logWarning(fullRefusal);
+					return yield* refusedLink(fullRefusal);
 				}
 
 				if ("manyTables" in made) {
-					return yield* Effect.logWarning(manyTables(handle));
+					return yield* refusedLink(manyTables(handle));
 				}
 
 				if ("held" in made) {
-					return yield* Effect.logWarning(
+					return yield* refusedLink(
 						`handle ${handle}: refused a GM with key ${proven} from ${address}; it's held by ${made.held.join(", ")}`
 					);
 				}
 
 				if ("keysFull" in made) {
-					return yield* Effect.logWarning(
+					return yield* refusedLink(
 						`handle ${handle}: refused key ${proven}: it holds its most keys (${gmLimits.maxKeysPerHandle})`
 					);
 				}
 
 				if ("tooFast" in made) {
-					return yield* Effect.logWarning(
+					return yield* refusedLink(
 						`handle ${handle}: refused: ${made.tooFast} claims handles too fast`
 					);
 				}
 
 				if ("full" in made) {
-					return yield* Effect.logWarning(fullHandles(handle));
+					return yield* refusedLink(fullHandles(handle));
 				}
 
 				return yield* hold(socket, address, wanted, client, made);
@@ -846,8 +891,11 @@ const make = (
 				Effect.scoped,
 				Effect.catchTags({
 					HandlesError: (failure) =>
-						Effect.logError(
-							`handle ${wanted.handle}: can't read or write the handle registry: ${failure.message}`
+						Effect.andThen(
+							Effect.logError(
+								`handle ${wanted.handle}: can't read or write the handle registry: ${failure.message}`
+							),
+							countGmLink("failed")
 						),
 					SshError: () => Effect.void,
 				}),
@@ -855,7 +903,8 @@ const make = (
 					Effect.sync(() => {
 						socket.destroy();
 					})
-				)
+				),
+				Effect.withSpan("Relay.gmLink")
 			);
 
 		const judgeHello = (wanted: Wanted, address: string) =>
@@ -927,14 +976,15 @@ const make = (
 						Effect.sync(() => {
 							refuse(errLine(hello.reason));
 						})
-					)
+					),
+					Effect.andThen(countGmLink("refused"))
 				);
 			}
 
 			if (!accepting) {
 				return Effect.sync(() => {
 					refuse(errLine("the relay is shutting down"));
-				});
+				}).pipe(Effect.andThen(countGmLink("refused")));
 			}
 
 			const wanted: Wanted =
@@ -947,7 +997,7 @@ const make = (
 					Option.match({
 						onSome: (refused) =>
 							Effect.andThen(
-								Effect.logWarning(refused.journal),
+								refusedLink(refused.journal),
 								Effect.sync(() => {
 									refuse(errLine(refused.reason));
 								})
@@ -965,16 +1015,39 @@ const make = (
 					})
 				),
 				Effect.catchTag("HandlesError", (failure) =>
-					Effect.andThen(
-						Effect.logError(
-							`handle ${hello.handle}: can't read the handle registry: ${failure.message}`
+					Effect.logError(
+						`handle ${hello.handle}: can't read the handle registry: ${failure.message}`
+					).pipe(
+						Effect.andThen(
+							Effect.sync(() => {
+								refuse(errLine("the relay can't read its handle registry"));
+							})
 						),
-						Effect.sync(() => {
-							refuse(errLine("the relay can't read its handle registry"));
-						})
+						Effect.andThen(countGmLink("failed"))
 					)
 				)
 			);
+		};
+
+		const gmRejection = (
+			bucket: string,
+			fromHere: number
+		): GmSocketRejection | undefined => {
+			if (!accepting) {
+				return "shutting_down";
+			}
+
+			if (pending.size >= gmLimits.pendingLinks) {
+				return "pending_full";
+			}
+
+			if (fromHere >= gmLimits.linksPerAddress) {
+				return "per_address";
+			}
+
+			return linkAllowed(bucket, clock.currentTimeMillisUnsafe())
+				? undefined
+				: "rate_limited";
 		};
 
 		const onGmSocket = (socket: Socket) => {
@@ -986,14 +1059,11 @@ const make = (
 			});
 
 			const fromHere = linksByAddress.get(bucket) ?? 0;
+			const rejected = gmRejection(bucket, fromHere);
 
-			if (
-				!accepting ||
-				pending.size >= gmLimits.pendingLinks ||
-				fromHere >= gmLimits.linksPerAddress ||
-				!linkAllowed(bucket, clock.currentTimeMillisUnsafe())
-			) {
+			if (rejected !== undefined) {
 				socket.destroy();
+				fork(countGmSocketRejected(rejected));
 
 				return;
 			}
@@ -1342,14 +1412,14 @@ const make = (
 			maxMinutes: minutesOf(sandboxes.maxMs),
 		};
 
-		const lobby = (
-			session: RawSession,
-			opening: Opening,
-			terminal: boolean,
-			say: (text: string) => void,
-			sizing: Sizing
-		) =>
-			Effect.gen(function* () {
+		const lobby = Effect.fn("Relay.lobby")(
+			function* (
+				session: RawSession,
+				opening: Opening,
+				terminal: boolean,
+				say: (text: string) => void,
+				sizing: Sizing
+			) {
 				const { info } = session;
 				const id = info.identity;
 				const { actor } = id;
@@ -1548,24 +1618,57 @@ const make = (
 
 					if (problem !== undefined) {
 						state.said = problem;
+						yield* countSandbox("rejected_size");
 
 						return false;
 					}
 
-					const admitted = gate.admit(info.remoteAddress, fingerprint);
+					const acquireSandbox = Effect.gen(function* () {
+						const admitted = gate.admit(info.remoteAddress, fingerprint);
 
-					if (admitted.kind === "out") {
-						state.said = admitted.reason;
+						if (admitted.kind === "out") {
+							state.said = admitted.reason;
+							yield* countSandbox("rejected_gate");
 
-						return false;
-					}
+							return { kind: "out" } as const;
+						}
 
-					session.stream.write(CLEAR);
-					yield* runSandbox(session, sandboxes).pipe(
-						Effect.ensuring(Effect.sync(admitted.release))
+						session.stream.write(CLEAR);
+						yield* countSandbox("started");
+						yield* Metric.modify(relaySandboxesActive, 1);
+						const started = yield* Clock.currentTimeMillis;
+
+						return {
+							kind: "in",
+							release: admitted.release,
+							started,
+						} as const;
+					});
+
+					const result = yield* Effect.acquireUseRelease(
+						acquireSandbox,
+						(admitted) =>
+							admitted.kind === "out"
+								? Effect.succeed(false)
+								: runSandbox(session, sandboxes).pipe(
+										Effect.withSpan("Relay.sandbox"),
+										Effect.as(true)
+									),
+						(admitted) => {
+							if (admitted.kind === "out") {
+								return Effect.void;
+							}
+
+							return Effect.gen(function* () {
+								admitted.release();
+								yield* Metric.modify(relaySandboxesActive, -1);
+								const ended = yield* Clock.currentTimeMillis;
+								yield* timeSandbox(ended - admitted.started);
+							});
+						}
 					);
 
-					return true;
+					return result;
 				});
 
 				let misses = 0;
@@ -1641,7 +1744,9 @@ const make = (
 				}
 
 				return leaving(1, JOIN_HINT);
-			});
+			},
+			Effect.onExit((exit) => countPlayerSession("lobby", lobbyOutcome(exit)))
+		);
 
 		const seatIn = (
 			session: RawSession,
@@ -1655,10 +1760,15 @@ const make = (
 				const { info } = session;
 				const { actor } = info.identity;
 				const link = links.get(where);
+				const kind = seatKindOf(session);
+
+				const counted = (outcome: PlayerSessionOutcome) =>
+					countPlayerSession(kind, outcome);
 
 				if (link?.alive !== true) {
 					say(closedTableMessage(where));
 					session.exit(1);
+					yield* counted("refused");
 
 					return;
 				}
@@ -1666,6 +1776,7 @@ const make = (
 				if (!isRelayableActor(actor)) {
 					say("The relay can't seat you.");
 					session.exit(1);
+					yield* counted("refused");
 
 					return;
 				}
@@ -1676,16 +1787,25 @@ const make = (
 					);
 					say(fullTableMessage(where));
 					session.exit(1);
+					yield* counted("refused");
 
 					return;
 				}
 
-				link.sessions += 1;
+				let settled = false;
 
-				yield* Effect.addFinalizer(() =>
+				yield* Effect.acquireRelease(
 					Effect.sync(() => {
-						link.sessions -= 1;
-					})
+						link.sessions += 1;
+					}),
+					() =>
+						Effect.gen(function* () {
+							link.sessions -= 1;
+
+							if (!settled) {
+								yield* counted("cancelled");
+							}
+						})
 				);
 
 				const env: Record<string, string> = Object.fromEntries(
@@ -1713,6 +1833,7 @@ const make = (
 				);
 
 				if (Result.isFailure(channel)) {
+					settled = true;
 					const why = channel.failure.message;
 					yield* unseated(where, actor, why);
 
@@ -1726,11 +1847,26 @@ const make = (
 
 					say(tooOld ? AGENTS_TOO_OLD : unopened);
 					session.exit(1);
+					yield* counted("failed");
 
 					return;
 				}
 
 				const opened = channel.success;
+				settled = true;
+
+				yield* Effect.acquireRelease(
+					counted("seated").pipe(
+						Effect.andThen(Metric.modify(relayPlayerSessionsActive, 1)),
+						Effect.andThen(Clock.currentTimeMillis)
+					),
+					(started) =>
+						Effect.gen(function* () {
+							yield* Metric.modify(relayPlayerSessionsActive, -1);
+							const ended = yield* Clock.currentTimeMillis;
+							yield* timeSession(kind, ended - started);
+						})
+				);
 
 				yield* Effect.logDebug(
 					`table ${where}: seated ${actor} from ${info.remoteAddress}`
@@ -1771,7 +1907,11 @@ const make = (
 				}
 
 				session.exit(1);
-			});
+			}).pipe(
+				Effect.withSpan("Relay.playerSession", {
+					attributes: { "relay.kind": seatKindOf(session) },
+				})
+			);
 
 		const shorthand = (session: RawSession, table: string) =>
 			Effect.gen(function* () {
@@ -1849,6 +1989,7 @@ const make = (
 							: JOIN_HINT)
 				);
 				session.exit(1);
+				yield* countPlayerSession("mcp", "refused");
 			});
 
 		const bridge = (session: RawSession) =>

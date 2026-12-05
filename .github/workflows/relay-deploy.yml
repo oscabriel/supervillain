@@ -124,3 +124,40 @@ jobs:
             -o ServerAliveInterval=10 \
             -o ServerAliveCountMax=3 \
             "$user@$RELAY_SSH_HOST"
+      - name: Annotate release in Axiom
+        if: steps.creds.outputs.ready == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          AXIOM_ANNOTATIONS_TOKEN: ${{ secrets.AXIOM_ANNOTATIONS_TOKEN }}
+          AXIOM_ORG_ID: ${{ vars.AXIOM_ORG_ID }}
+          AXIOM_API_URL: ${{ vars.AXIOM_API_URL }}
+          AXIOM_STAGE: ${{ vars.AXIOM_STAGE }}
+          AXIOM_DEPLOY_DATASETS: ${{ vars.AXIOM_DEPLOY_DATASETS }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          if [ -z "$AXIOM_ANNOTATIONS_TOKEN" ]; then
+            echo "Skipping Axiom annotation: AXIOM_ANNOTATIONS_TOKEN secret not configured."
+            exit 0
+          fi
+          api_url="${AXIOM_API_URL:-https://api.axiom.co}"
+          api_url="${api_url%/}"
+          stage="${AXIOM_STAGE:-prod}"
+          datasets="${AXIOM_DEPLOY_DATASETS:-supervillain-$stage-traces,supervillain-$stage-logs,supervillain-$stage-metrics}"
+          org_header=()
+          if [ -n "$AXIOM_ORG_ID" ]; then
+            org_header=(-H "X-Axiom-Org-Id: $AXIOM_ORG_ID")
+          fi
+          body="$(jq -n \
+            --arg title "Deploy $TAG" \
+            --arg datasets "$datasets" \
+            --arg url "https://github.com/$GH_REPO/releases/tag/$TAG" \
+            '{type: "deploy", title: $title, datasets: ($datasets | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))), url: $url}')" \
+            && curl -fsS --max-time 10 \
+              -X POST "$api_url/v2/annotations" \
+              -H "Authorization: Bearer $AXIOM_ANNOTATIONS_TOKEN" \
+              "${org_header[@]}" \
+              -H "Content-Type: application/json" \
+              --data "$body" > /dev/null \
+            || echo "Warning: Axiom annotation failed" >&2

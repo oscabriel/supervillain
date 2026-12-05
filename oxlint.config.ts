@@ -150,6 +150,15 @@ export default defineConfig({
 		},
 		{
 			files: [
+				"apps/supervillain/src/relay/telemetry.ts",
+				"apps/supervillain/test/relay/telemetry.test.ts",
+			],
+			rules: {
+				"effecttsgo/unstable-api-usage": "off",
+			},
+		},
+		{
+			files: [
 				"packages/site/src/**",
 				"packages/site/test/**",
 				"packages/site/vite.config.ts",
